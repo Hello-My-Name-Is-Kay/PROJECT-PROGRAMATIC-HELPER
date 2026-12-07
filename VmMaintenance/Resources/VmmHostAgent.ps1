@@ -539,7 +539,7 @@ function Get-WinErrorInfo([string]$Code, [string]$Extend, [string]$Source, [stri
         elseif ($t -match '(?i)pre-?OOBE|OOBEBoot|OOBE boot') { $ph = $phases[4] }
         elseif ($t -match '(?i)FirstBoot|First boot') { $ph = $phases[3] }
         elseif ($t -match '(?i)SafeOS|WinPE|Panther\\NewOs|\bNewOs\b') { $ph = $phases[2] }
-        elseif ($t -match '(?i)\$WINDOWS\.~BT\\Sources\\Panther|\bMOUPG\b|Downlevel') { $ph = $phases[1] }
+        elseif ($t -match '(?i)\$WINDOWS\.~BT.Sources.Panther|\bMOUPG\b|Downlevel') { $ph = $phases[1] }
         if ($t -match '(?i)MigApply|\bMIG\b|Migrat|user context') { $po = 'Migrate data' }
         elseif ($t -match '(?i)CDlpTask|DlpTask|Download') { $po = 'Download updates' }
         elseif ($t -match '(?i)ApplyImage|Apply Image|WIM apply') { $po = 'Apply image' }
