@@ -107,7 +107,7 @@ The keys the Extractor also writes are the same (`Name`, `OS`, `Build`, `Platfor
 `Patch`, `Feature`, `Software`, `Policy.*`.
 
 **Windows errors (always):** `WinError=<code>|<extend>|<source>|<time UTC>|<log line>` for each code of a failed
-upgrade, setup run or update in the last `WinErrorDays` (90) days, newest first, at most 10; `WinErrorNote=` for a
+upgrade, setup run or update in the last `WinErrorDays` (5) days, newest first, at most 10; `WinErrorNote=` for a
 place that could not be read (the `$WINDOWS.~BT` folder without administrator rights). The screen shows each code
 with its name, meaning, phase, operation, where it was found and the fix. A failed OS upgrade or compatibility
 scan reads them again at once and logs them (`WinError` lines in the log). The logs are not copied unless
@@ -125,7 +125,7 @@ run `-Check`. Sections: `Settings`, `OsPath` (first match wins: keep R2 lines ab
 {Instance} {SqlMedia} {OsMedia} {MinFreeGB} {FreeGB}`. Every step must keep at least one Manual line, so
 guidance only is always possible.
 
-Windows error settings: `WinErrorDays` (90), `SetupLogLines` (0 = off, max 200), `CopySetupLogs` (`$false`).
+Windows error settings: `WinErrorDays` (5), `SetupLogLines` (0 = off, max 200), `CopySetupLogs` (`$false`).
 The error table is the same text as in the Extractor (between `VMM-WINERROR-BEGIN` and `-END`; a test checks it).
 
 Sources for the shipped data (checked 2026-11-16): Microsoft Learn "Plan your Windows Server upgrade path" and

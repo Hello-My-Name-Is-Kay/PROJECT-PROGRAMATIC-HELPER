@@ -40,7 +40,7 @@ function Invoke-VmmFleetCheck {
         Ports      = @(Get-VmmSetting 'Fleet.Ports' -Default @(135, 445, 3389, 5985))
         Routes     = @(Get-VmmSetting 'Fleet.Routes' -Default @('DCOM', 'WinRM', 'WinRM-SSL'))
         Licence    = [bool](Get-VmmSetting 'Fleet.WindowsLicence' -Default $true)
-        WinErrorDays = [int](Get-VmmSetting 'WinError.Days' -Default 90)
+        WinErrorDays = [int](Get-VmmSetting 'WinError.Days' -Default 5)
         AccessOnly = [bool]$AccessOnly
         Watch      = @(Get-VmmSetting 'Fleet.SoftwareWatch' -Default @('Microsoft SQL Server*'))
         Services   = $(try { Get-VmmInventoryServiceMap } catch { @{} })

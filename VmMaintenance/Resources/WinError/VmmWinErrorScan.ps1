@@ -1,29 +1,37 @@
 <#
 .SYNOPSIS
-    VmMaintenance WINDOWS ERROR SCAN - shows the latest Windows upgrade, setup and update errors of THIS host and
-    saves a report (TXT + CSV) to send with a failure report. Read-only.
+    VmMaintenance WINDOWS ERROR SCAN - why did the Windows upgrade (or update) fail on THIS host? Read-only.
+    Writes a report for a person: a TL;DR mini-report first, then every finding, and puts it on the clipboard.
 .DESCRIPTION
-    For every failed in-place upgrade, setup run or update in the last -Days days it shows:
-        the Windows error code      0xC1900101-0x4000D
-        its name and meaning        MOSETUP_E_SETUP_PLATFORM: setup rolled back to the old Windows...
-        the setup phase             OOBE boot (second boot, migrating data and settings), operation Migrate data
-        where it was found + when   Upgrade summary (Application event 1001 WinSetupDiag), setuperr.log, CBS.log...
-        the log line                Error MOUPG CSetupManager::Execute(229): Result = 0xC1900101 - 0x4000D
-        the probable cause          the first real error of the last attempt (e.g. a broken user profile in
-                                    MigApply); the later cancel / rollback codes are marked as consequences
-        what to do                  the fix for that code / phase
+    Every failed attempt in the last -Days days (default 5) becomes a numbered CASE: the root error code, the
+    codes that followed from it (rollback, cancel...), the timeline of log lines, the probable causes ranked with
+    research notes and fix steps (built in, from Microsoft Learn, so it works offline) and a link to read more.
+
+        TL;DR - Windows upgrade check of <HOST>
+        Result:   FAILED - 1 failed upgrade attempt(s).
+        Last:     2026-12-01 10:00 to 10:41 UTC: The Windows upgrade failed and Windows went back to the previous version.
+        Why:      Broken or orphaned user profile. A user profile could not be loaded while migrating data...
+        To fix:   1) ... 2) ... 3) ...
+        Code:     0x0000001F (ERROR_GEN_FAILURE (Win32)); the other 4 code(s) of this attempt are side effects of it
+
+    At a console the scan then lists the cases: type a case number for its info card, T for the TL;DR, R for the
+    full report, C to copy the report to the clipboard again, Q to quit. -NoInteractive (or powershell.exe
+    -NonInteractive, or redirected input) prints the whole report and ends.
+
     Sources: Application event 1001 WinSetupDiag02, Windows Update System event 20, Setup event log errors, the
-    error lines at the end of setuperr.log / setupact.log ($WINDOWS.~BT, Windows\Panther) and CBS.log, SetupDiag
-    results in the registry. The logs themselves are never copied; -LogLines adds a few error lines per log.
+    error lines at the end of setuperr.log / setupact.log ($WINDOWS.~BT, Windows\Panther, Rollback, NewOs) and
+    CBS.log, SetupDiag results in the registry. The logs themselves are never copied; -LogLines adds a few lines.
 
         powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\VmmWinErrorScan.ps1
 
     (Bypass applies to this one process only; nothing on the host is reconfigured.) Run as administrator to also
     read the $WINDOWS.~BT setup folder; without it the scan still runs and says which places it could not read.
 
-    WRITES: only the report, VMMWINERR_<HOST>_<yyyyMMdd_HHmmss>.txt and .csv in -OutDir (default C:\Temp\VmmWinError,
-    must be under C:\Temp). -NoFile writes nothing. No service, registry, network or setup change: safe in business
-    hours. The report holds this host's name and OS: send it only to the people handling the upgrade.
+    WRITES: the report in -OutDir (default C:\Temp\VmmWinError, must be under C:\Temp):
+    VMMWINERR_<HOST>_<time>.txt (TL;DR + full report), .csv (one row per code), _cases.csv (one row per case);
+    and the same TXT text on the Windows clipboard (clip.exe; -NoClipboard to skip). -NoFile writes no file.
+    No service, registry, network or setup change: safe in business hours. The report holds this host's name, OS
+    and possibly a user SID: send it only to the people handling the upgrade.
 
     Same error table as the Extractor and the Fallback (VMM-WINERROR block; a test checks the copies match).
     Compatible with Windows PowerShell 2.0 to 5.1 and PowerShell 7 (Server 2008 R2 to 2025, Windows 7 to 11).
@@ -34,29 +42,35 @@
         2  usage error (bad -Days, -LogLines or -OutDir)
         3  the scan itself failed (the message says where)
 .PARAMETER Days
-    How far back to look (default 90).
+    How far back to look (default 5).
 .PARAMETER LogLines
     Also put that many error lines per setup/CBS log in the report (default 0 = off; max 200).
 .PARAMETER OutDir
     Report folder (default C:\Temp\VmmWinError; must be under C:\Temp).
 .PARAMETER NoFile
-    Show only; write no report.
+    Show only; write no report file.
+.PARAMETER NoClipboard
+    Do not put the report on the clipboard.
+.PARAMETER NoInteractive
+    No case menu: print the whole report and end.
 .PARAMETER NoColor
     Plain output.
 .EXAMPLE
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\VmmWinErrorScan.ps1
 .EXAMPLE
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\VmmWinErrorScan.ps1 -Days 30 -LogLines 20
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\VmmWinErrorScan.ps1 -Days 30 -NoInteractive
 #>
 param(
-    [int]$Days = 90,
+    [int]$Days = 5,
     [int]$LogLines = 0,
     [string]$OutDir = 'C:\Temp\VmmWinError',
     [switch]$NoFile,
+    [switch]$NoClipboard,
+    [switch]$NoInteractive,
     [switch]$NoColor
 )
 
-$ScanVersion = '2.21.1'
+$ScanVersion = '2.22.0'
 $Script:Inv = [Globalization.CultureInfo]::InvariantCulture
 
 # ============================================================== output
@@ -300,6 +314,213 @@ function Get-WinRootCause($List) {
     } elseif ($d -match '(?i)([A-Za-z0-9_-]+\.sys)\b') { $why = 'A driver failed: ' + $Matches[1] + '. ' + $i.Text; $fix = 'Update or uninstall ' + $Matches[1] + ' (and its agent), detach unused devices, run setup again.' }
     New-Object PSObject -Property @{ Code = $i.Full; Name = $i.Name; Phase = $i.Phase; Operation = $i.Operation; Why = $why; Fix = $fix; Source = $pick.Source; At = $pick.At; Detail = $pick.Detail }
 }
+function Get-WinCaseKb([string]$RootText, [string[]]$OtherText) {
+    # Built-in research on the cause(s), compiled from Microsoft Learn (Windows upgrade resolution procedures,
+    # upgrade error codes, upgrade log files, SetupDiag, Windows Update fixes) so it also works on an offline host.
+    # $RootText / $OtherText: 'CODE-EXTEND log line' of the root code and of the other codes of the case.
+    # Returns the matching causes, root code first: Cause, Research, Steps (array), Link, From.
+    $lr = 'https://learn.microsoft.com/en-us/troubleshoot/windows-client/setup-upgrade-and-drivers/windows-10-upgrade-resolution-procedures'
+    $lw = 'https://learn.microsoft.com/en-us/troubleshoot/windows-server/installing-updates-features-roles/fix-windows-update-errors'
+    $kb = @(
+        @('(?i)switch to requested user context|ProfileList|user profile|8007001F-0x0*3000D|0000001F.*MigApply|MigApply.*0000001F',
+          'Broken or orphaned user profile',
+          'Microsoft: 0x8007001F-0x3000D = first boot failed while migrating data, caused by user profile problems: corrupt entries under ProfileList or invalid files in \Users (after an incomplete upgrade also in Windows.old\Users). "Can''t switch to requested user context: <SID>" names the profile setup could not load. Deleted accounts that are still in ProfileList cause the same.',
+          'Look up the SID in HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList (ProfileImagePath, a .bak twin);Back up that profile folder;Remove the stale profile (System Properties > User Profiles, or the ProfileList key after a backup) and entries of deleted accounts;Check \Users and Windows.old\Users for invalid files;Delete $WINDOWS.~BT on every drive, reboot, run setup again', $lr),
+        @('(?i)C1900101-0x0*4000D|8007042B-0x0*4000D|80070005-0x0*4000D|8007001F-0x0*4000D',
+          'Driver or data that cannot migrate in the second boot',
+          'Microsoft: 0x4000D = SECOND_BOOT phase failed during MIGRATE_DATA, often an incompatible driver (rollback for a driver configuration issue); with 0x8007042B a file, app or driver that cannot migrate; with 0x80070005 access denied on a data point; with 0x8007001F a device that is not functioning.',
+          'Look for $WINDOWS.~BT\Sources\Rollback\setupmem.dmp and the Rollback event logs for the stop code;Make sure there is enough free disk space;Disable or update the driver named in the bug check, or the file/app named in setuperr.log;Update the BIOS; try another display adapter; disable BIOS memory caching or shadowing;Run setup again', $lr),
+        @('(?i)C1900101-0x0*3000D',
+          'Display driver (first boot, migrating data)',
+          'Microsoft: 0x3000D = FIRST_BOOT phase failed during MIGRATE_DATA; can be a display driver problem.',
+          'Disconnect all peripherals except mouse, keyboard and display;Update or uninstall the display driver;Run setup again', $lr),
+        @('(?i)C1900101-0x0*30018',
+          'A device driver stopped responding',
+          'Microsoft: 0x30018 = a device driver stopped responding to setup.exe during the upgrade (first boot / sysprep). Rollback\setupapi\setupapi.dev.log shows which device.',
+          'Read $WINDOWS.~BT\Sources\Rollback\setupapi\setupapi.dev.log for the device;Disconnect all peripherals except mouse, keyboard and display;Get updated drivers from the hardware vendor;Let setup download updates (or slipstream the latest cumulative update), run setup again', $lr),
+        @('(?i)C1900101-0x0*2000C|8007025D-0x0*2000C',
+          'Image apply failed in SafeOS (driver or disk/media corruption)',
+          'Microsoft: 0x2000C = unspecified error during WIM apply in WinPE/SafeOS: outdated driver or disk corruption; with 0x8007025D corrupt ISO metadata or a storage/RAM problem.',
+          'Run chkdsk /f on the system drive;Copy the media again and check it;Update drivers; disconnect devices other than mouse, keyboard and display;Run setup again', $lr),
+        @('(?i)C1900101-0x0*20017',
+          'Driver or disk encryption failed in SafeOS boot',
+          'Microsoft: 0x20017 = a driver caused an illegal operation and could not be migrated (SafeOS boot failure): typically drivers or non-Microsoft disk encryption; can also be a hardware failure.',
+          'Find the driver in %windir%\Panther\setuperr.log and setupact.log;Update or uninstall it; suspend or remove third-party disk encryption;Run setup again', $lr),
+        @('(?i)C1900101-0x0*20004',
+          'Out-of-date drivers while installing the recovery environment',
+          'Microsoft: 0x20004 = error during SAFE_OS with INSTALL_RECOVERY_ENVIRONMENT, caused by out-of-date drivers.',
+          'Uninstall the antivirus;Remove unused SATA devices and unused devices/drivers;Update drivers and BIOS;Run setup again', $lr),
+        @('(?i)C1900101-0x0*40017',
+          'Filter driver (antivirus, encryption, VDI agent) after the second reboot',
+          'Microsoft: 0x40017 = failed after the second reboot, caused by a faulty driver such as an antivirus filter or an encryption driver (also Citrix VDA, see the article).',
+          'Clean boot (msconfig: hide Microsoft services, disable the rest);Uninstall or update the antivirus / encryption / VDA agent;Run setup again; reinstall the agent afterwards', $lr),
+        @('(?i)(C1900101|8007042B)-0x0*4001E',
+          'Failure before OOBE in the second boot',
+          'Microsoft: 0x4001E = failed in SECOND_BOOT during PRE_OOBE; generic, read setuperr.log in the Rollback folder.',
+          'Read $WINDOWS.~BT\Sources\Rollback\setuperr.log for the first error;Apply the quick fixes (free space, updates, clean boot, detach devices);Run setup again', $lr),
+        @('(?i)[A-Za-z0-9_-]+\.sys\b',
+          'A driver named in the log line',
+          'The log line names a driver (.sys). A rollback (0xC1900101) usually comes from a driver that cannot load in the new Windows.',
+          'Find the .sys file in the log line (driverquery /v shows its package);Update or uninstall that driver and the agent that installs it;Run setup again', $lr),
+        @('(?i)^0xC1900101(\s|$)',
+          'Incompatible driver (rollback)',
+          'Microsoft: 0xC1900101 is a generic rollback that can happen in any phase except downlevel, usually an incompatible driver. Logs: Rollback\setupmem.dmp, Rollback\*.evtx, Rollback\setupapi\setupapi.dev.log.',
+          'Read setuperr.log in $WINDOWS.~BT\Sources\Rollback for the first error and the driver;Clean boot, update drivers and BIOS, detach unused devices;Run SetupDiag for the exact rule;Run setup again', $lr),
+        @('(?i)80070070|C190020E|C190020C|C190020F|C1900211|C1900122|C1900123|disk space|not enough space',
+          'Not enough free disk space',
+          'Microsoft: 0xC190020E and 0x80070070 (-0x50011, -0x50012, -0x60000) = not enough free space; the upgrade needs about 20 GB free on 64-bit (16 GB on 32-bit).',
+          'Free space on C: (Disk Cleanup with system files, old Windows.old, temp, SoftwareDistribution\Download);Extend the disk (Azure: after hours, snapshot first);Run setup again', $lr),
+        @('(?i)C1900208|C1900204|C1900209|C1900200|C1900201|C1900202|C1900205|C1900207|CompatData',
+          'Compatibility block (app, driver or requirements)',
+          'Microsoft: 0xC1900208 = the compat scan blocks the install (an app or driver); 0xC1900209 = incompatible software; 0xC1900200/0xC1900201/0xC1900202 = minimum requirements not met; 0xC1900204 = the migration choice (edition, language, architecture) is not possible.',
+          'Read $WINDOWS.~BT\Sources\Panther\CompatData*.xml (BlockMigration=True entries);Uninstall or update the blocking app or driver;For 0xC1900204 use media of the same edition, language and architecture;Run setup.exe /compat scanonly to check, then run setup again', $lr),
+        @('(?i)C1900107',
+          'Cleanup of a previous attempt is pending',
+          'Microsoft: 0xC1900107 = a cleanup from a previous installation attempt is still pending and a reboot is required.',
+          'Restart, then run setup again;If it repeats, run Disk Cleanup (system files) and delete $WINDOWS.~BT', $lr),
+        @('(?i)80070005|E_ACCESSDENIED|gle=0x00000005|access denied',
+          'Access denied',
+          'Access denied on a file, folder or registry key (antivirus, permissions, a locked file). With 0x4000D Microsoft says: find the access-denied data point in the logs.',
+          'Find the path in the log line;Run setup as administrator; pause or uninstall the antivirus;Fix the permissions on that path;Run setup again', $lr),
+        @('(?i)80070020',
+          'A file is in use by another process',
+          'Microsoft: 0x80070020 = the file is in use by another process.',
+          'Clean boot (msconfig), then run setup again', $lr),
+        @('(?i)80073BC3|80073B92|80070002-0x0*20009',
+          'More than one system partition',
+          'Microsoft: partition analysis/validation errors, often from multiple system partitions (requested system device not found, sharing violation, multiple matching devices).',
+          'Disconnect or disable the drive with the unused system partition (reconnect after the upgrade), or delete that partition;Run setup again', $lr),
+        @('(?i)800F0922',
+          'Servicing advanced installers failed',
+          'CBS_E_INSTALLERS_FAILED: often a too small System Reserved / recovery partition, .NET or a service that failed; read CBS.log for the failed installer.',
+          'Read C:\Windows\Logs\CBS\CBS.log for the installer that failed;Check free space on the System Reserved / recovery partition (reagentc /info);Reboot and install the update again', $lw),
+        @('(?i)80073712|800F081F|800F0831|800F0900|800F0805|CBS_E_',
+          'Component store corruption or missing source',
+          'Microsoft: Windows Update corruptions and installation failures are repaired with DISM and SFC; 0x800F081F/0x800F0831 = the source files or a prerequisite package were not found.',
+          'DISM /Online /Cleanup-Image /RestoreHealth (with /Source:WIM:<media>\sources\install.wim:<index> /LimitAccess when offline);sfc /scannow;Install the latest servicing stack update, then the update again', $lw),
+        @('(?i)80070643',
+          'Installation failure (.NET or recovery partition)',
+          '0x80070643 = fatal error during installation: often .NET Framework, or a WinRE update with a too small recovery partition.',
+          'Read the update title;Repair .NET, or resize the recovery partition as Microsoft documents for that update;Install again', $lw),
+        @('(?i)C1800118|80240FFF|8007007E|8024',
+          'Windows Update / WSUS',
+          'Microsoft: 0xC1800118 = WSUS downloaded content it cannot use (missing decryption key); 0x80240FFF / 0x8007007E = WSUS synchronisation of upgrades without the required hotfix or bad metadata.',
+          'Upgrade from local media (ISO) instead of WSUS;On the WSUS server follow the article for the code;Install again', $lr),
+        @('(?i)C1900110|C1800104|C1900106|C1900108|C1900111',
+          'Consequence of an earlier failure',
+          'Cancel, terminate and reporting codes (0xC1900110, 0xC1800104, 0xC1900106, 0xC1900108) come after setup stopped or rolled back; they are not the cause.',
+          'Use the root code of this case;If it is the only code, read setuperr.log / setupact.log from the time of the case', $lr)
+    )
+    $out = @(); $seen = @()
+    $sets = @(@('root code', @("$RootText")), @('other code', @($OtherText)))
+    foreach ($set in $sets) {
+        foreach ($t in @($set[1])) {
+            if (-not $t) { continue }
+            foreach ($r in $kb) {
+                if ($seen -contains $r[1]) { continue }
+                if ($t -match $r[0]) {
+                    $seen += $r[1]
+                    $out += New-Object PSObject -Property @{ Cause = $r[1]; Research = $r[2]; Steps = @($r[3] -split ';(?! )'); Link = $r[4]; From = $set[0] }
+                }
+            }
+        }
+    }
+    # Consequence row last; the rest keep their order (root code first, then the table order)
+    @($out | Where-Object { $_.Cause -ne 'Consequence of an earlier failure' }) + @($out | Where-Object { $_.Cause -eq 'Consequence of an earlier failure' })
+}
+function Get-WinErrorCases($List) {
+    # Cases: one per failed attempt. Setup codes closer than 6 h to each other are one upgrade attempt; servicing /
+    # Windows Update codes likewise one update case. Each case: Id (1 = newest), Kind, Start, End, Root (probable
+    # cause), Entries (timeline, oldest first, each with Role Root / Consequence / Related), Codes, Causes (research).
+    $all = @($List | Where-Object { $_ })
+    $groups = @()
+    foreach ($kind in @('Upgrade', 'Update')) {
+        $mine = @($all | Where-Object { ("$($_.Source)" -match '(?i)CBS|Windows Update|Servicing') -eq ($kind -eq 'Update') })
+        $timed = @($mine | Where-Object { $_.At } | Sort-Object At)
+        $cur = @(); $prev = $null
+        foreach ($e in $timed) {
+            $t = [DateTime]::Parse(("$($e.At)" -replace 'Z$', ''), $Script:Inv)
+            if ($prev -and ($t - $prev).TotalHours -gt 6) { $groups += , @($kind, $cur); $cur = @() }
+            $cur += $e; $prev = $t
+        }
+        $untimed = @($mine | Where-Object { -not $_.At })
+        if ($cur.Count -or $untimed.Count) { $groups += , @($kind, @($cur + $untimed)) }   # untimed (SetupDiag registry) joins the newest
+    }
+    $cases = @()
+    foreach ($g in $groups) {
+        $ent = @($g[1] | ForEach-Object { New-Object PSObject -Property @{ Code = $_.Code; Extend = $_.Extend; Source = $_.Source; At = $_.At; Detail = $_.Detail; Role = '' } })
+        $root = $null
+        if ($g[0] -eq 'Upgrade') { try { $root = Get-WinRootCause $ent } catch { } }
+        $rk = ''
+        if ($root) { $rk = ("$($root.Code)" -replace '^0x0000', '0x8007') }
+        elseif ($ent.Count) {
+            $f = $ent[0]; $i = Get-WinErrorInfo $f.Code $f.Extend $f.Source $f.Detail
+            $root = New-Object PSObject -Property @{ Code = $i.Full; Name = $i.Name; Phase = $i.Phase; Operation = $i.Operation; Why = $i.Text; Fix = $i.Hint; Source = $f.Source; At = $f.At; Detail = $f.Detail }
+            $rk = ("$($i.Full)" -replace '^0x0000', '0x8007')
+        }
+        $rootSeen = $false; $codes = @()
+        foreach ($e in $ent) {
+            $full = $e.Code + $(if ($e.Extend) { '-' + $e.Extend } else { '' })
+            if ($codes -notcontains $full) { $codes += $full }
+            $k = ($full -replace '^0x0000', '0x8007')
+            if (-not $rootSeen -and $k -eq $rk -and (-not $root.At -or "$($e.At)" -eq "$($root.At)")) { $e.Role = 'Root'; $rootSeen = $true }
+            elseif ($root -and $root.At -and $e.At -and "$($e.At)" -lt "$($root.At)") { $e.Role = 'Before' }
+            elseif ($k -eq $rk) { $e.Role = 'Same code' }
+            else { $e.Role = 'Consequence' }
+        }
+        $times = @($ent | Where-Object { $_.At } | ForEach-Object { "$($_.At)" } | Sort-Object)
+        $rootText = ''; $other = @()
+        foreach ($e in $ent) { $t = $e.Code + $(if ($e.Extend) { '-' + $e.Extend } else { '' }) + ' ' + $e.Detail; if ($e.Role -eq 'Root') { $rootText = $t } else { $other += $t } }
+        if (-not $rootText -and $root) { $rootText = "$($root.Code) $($root.Detail)" }
+        $cases += New-Object PSObject -Property @{
+            Id = 0; Kind = $g[0]; Start = $(if ($times.Count) { $times[0] } else { '' }); End = $(if ($times.Count) { $times[$times.Count - 1] } else { '' })
+            Root = $root; Entries = $ent; Codes = $codes; Causes = @(Get-WinCaseKb $rootText $other)
+        }
+    }
+    $n = 0
+    $sorted = @($cases | Sort-Object End -Descending)
+    foreach ($c in $sorted) { $n++; $c.Id = $n }
+    $sorted
+}
+function Get-WinCaseCard($Case) {
+    # The info card of one case as lines @(role, text); role = Title, Bad, Warn, Good, Mute, Plain.
+    $c = $Case; $r = $c.Root; $l = @()
+    $when = ("$($c.Start)" -replace 'T', ' ' -replace 'Z$', '') + $(if ($c.End -and $c.End -ne $c.Start) { ' to ' + ("$($c.End)" -replace 'T', ' ' -replace 'Z$', '') } else { '' }) + $(if ($c.Start) { ' UTC' } else { '' })
+    $l += , @('Title', ('CASE {0}  {1} failure  {2}' -f $c.Id, $c.Kind, $when))
+    if ($r) {
+        $l += , @('Bad', ('  Root code:   {0}  {1}' -f $r.Code, $r.Name))
+        $l += , @('Plain', ('  Why:         ' + $r.Why))
+        if ($r.Phase) { $l += , @('Plain', ('  Phase:       ' + $r.Phase + $(if ($r.Operation) { '; operation: ' + $r.Operation } else { '' }))) }
+        $l += , @('Plain', ('  Found in:    ' + $r.Source + $(if ($r.At) { ' at ' + ("$($r.At)" -replace 'T', ' ' -replace 'Z$', '') + ' UTC' } else { '' })))
+        if ($r.Detail) { $l += , @('Mute', ('  Log line:    ' + $r.Detail)) }
+        $l += , @('Warn', ('  Fix:         ' + $r.Fix))
+    }
+    $l += , @('Title', '  Timeline (oldest first)')
+    foreach ($e in @($c.Entries)) {
+        $i = Get-WinErrorInfo $e.Code $e.Extend $e.Source $e.Detail
+        $role = $(if ($e.Role -eq 'Root') { 'Bad' } elseif ($e.Role -eq 'Consequence') { 'Warn' } else { 'Plain' })
+        $l += , @($role, ('   {0}  {1,-20} {2,-12} {3}' -f ("$($e.At)" -replace 'T', ' ' -replace 'Z$', ''), $i.Full, $e.Role, $i.Name))
+        $l += , @('Mute', ('        ' + (($e.Source -split ';')[0]) + ': ' + $e.Detail))
+        if ($i.Gle) { $l += , @('Mute', ('        gle ' + $i.Gle)) }
+    }
+    $k = 0
+    foreach ($x in @($c.Causes)) {
+        $k++
+        if ($k -eq 1) { $l += , @('Title', '  Probable causes (ranked; built-in research from Microsoft Learn)') }
+        $l += , @($(if ($k -eq 1) { 'Bad' } else { 'Warn' }), ('   {0}. {1}  (from the {2})' -f $k, $x.Cause, $x.From))
+        $l += , @('Plain', ('      ' + $x.Research))
+        $s = 0; foreach ($st in @($x.Steps)) { $s++; $l += , @('Good', ('      ' + $s + ') ' + $st.Trim())) }
+        $l += , @('Mute', ('      More: ' + $x.Link))
+    }
+    if (-not @($c.Causes).Count) { $l += , @('Mute', '  No built-in research for these codes yet.') }
+    if ($r -and $r.Code) { $l += , @('Mute', ('  Search: https://learn.microsoft.com/en-us/search/?terms=' + $r.Code)) }
+    $l
+}
+function Show-WinCase($Case) {
+    foreach ($x in @(Get-WinCaseCard $Case)) {
+        switch ($x[0]) { 'Title' { Info $x[1] } 'Bad' { Bad $x[1] } 'Warn' { Warn $x[1] } 'Good' { Good $x[1] } 'Mute' { Mute $x[1] } default { Write-Host $x[1] } }
+    }
+}
 function Read-FileTail([string]$Path, [int]$Bytes) {
     # Last $Bytes of a log that setup or servicing may still be writing (shared read, never locks it)
     $fs = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
@@ -316,7 +537,7 @@ function Get-WinUpgradeError([int]$Days, [int]$LogLines) {
     # Read-only. Every Windows error code found for an in-place upgrade, setup or servicing failure in the last
     # $Days days: Errors (newest first, one per code, at most 10), Log (excerpt lines, only when $LogLines > 0),
     # Notes (what could not be read, e.g. the setup folder without administrator rights; not a failed read).
-    if ($Days -lt 1) { $Days = 90 }
+    if ($Days -lt 1) { $Days = 5 }
     $since = (Get-Date).AddDays(-$Days)
     $list = New-Object Collections.ArrayList; $log = New-Object Collections.ArrayList; $notes = New-Object Collections.ArrayList
     $rx = '(?i)\b0x([0-9A-F]{8})\b(?:\s*-\s*0x([0-9A-F]{1,5})\b)?'
@@ -423,6 +644,7 @@ function Get-WinUpgradeError([int]$Days, [int]$LogLines) {
     } catch { }
     # One per code (the newest), newest first; a combined code (with extend) wins over the bare one from the same source
     $cause = $null; try { $cause = Get-WinRootCause $list } catch { }
+    $cases = @(); try { $cases = @(Get-WinErrorCases $list) } catch { [void]$notes.Add('Cases: ' + (Protect-Text $_.Exception.Message)) }   # copies: built before the merge below
     $by = @{}; $also = @{}
     foreach ($e in $list) {
         $k = ($e.Code -replace '^0x0000', '0x8007') + '|' + $e.Extend   # 0x0000001F and 0x8007001F are the same error
@@ -437,16 +659,30 @@ function Get-WinUpgradeError([int]$Days, [int]$LogLines) {
     }
     $out = @($by.Values | Sort-Object At -Descending | Select-Object -First 10)
     if ($LogLines -gt 0) { $logOut = @($log | Select-Object -Last ([math]::Min(200, $LogLines * 6))) } else { $logOut = @() }
-    New-Object PSObject -Property @{ Errors = $out; Log = $logOut; Notes = @($notes); Cause = $cause }
+    New-Object PSObject -Property @{ Errors = $out; Log = $logOut; Notes = @($notes); Cause = $cause; Cases = $cases }
 }
 function ConvertTo-WinErrorLines($Found) {
-    # Result lines: WinError=Code|Extend|Source|At|Detail, WinErrorNote=..., WinErrorLog=...
+    # Result lines: WinError=Code|Extend|Source|At|Detail, WinErrorCause=Code|Source|At|Why|Fix,
+    # WinErrorCase=Id|Kind|Start|End|RootCode|Codes|Why|Fix|Causes, WinErrorNote=..., WinErrorLog=...
     $l = @()
     foreach ($e in @($Found.Errors)) { if ($e) { $l += ('WinError=' + (@($e.Code, $e.Extend, $e.Source, $e.At, $e.Detail) -join '|')) } }
     if ($Found.Cause) { $c = $Found.Cause; $l += ('WinErrorCause=' + (@($c.Code, $c.Source, $c.At, (Protect-Text $c.Why), (Protect-Text $c.Fix)) -join '|')) }
+    foreach ($k in @($Found.Cases | Select-Object -First 10)) {
+        if (-not $k) { continue }
+        $r = $k.Root
+        $l += ('WinErrorCase=' + (@($k.Id, $k.Kind, $k.Start, $k.End, $(if ($r) { $r.Code } else { '' }), (@($k.Codes) -join ' '), $(if ($r) { Protect-Text $r.Why } else { '' }), $(if ($r) { Protect-Text $r.Fix } else { '' }), (Protect-Text (@($k.Causes | ForEach-Object { $_.Cause }) -join ' / '))) -join '|'))
+    }
     foreach ($n in @($Found.Notes)) { if ($n) { $l += ('WinErrorNote=' + $n) } }
     foreach ($x in @($Found.Log)) { if ($x) { $l += ('WinErrorLog=' + $x) } }
     $l
+}
+function Show-WinCaseLine($Case) {
+    # One line per case: id, kind, time, root code and the first probable cause
+    $k = $Case; $r = $k.Root
+    $t = ("$($k.End)" -replace 'T', ' ' -replace ':\d\dZ$', '')
+    $txt = ('  [{0}] {1,-7} {2,-16}  {3}  {4}' -f $k.Id, $k.Kind, $t, $(if ($r) { $r.Code + ' ' + $r.Name } else { '' }), $(if (@($k.Codes).Count -gt 1) { '(+' + (@($k.Codes).Count - 1) + ' related)' } else { '' }))
+    if ($k.Id -eq 1) { Bad $txt } else { Warn $txt }
+    if (@($k.Causes).Count) { Mute ('       cause: ' + @($k.Causes)[0].Cause) }
 }
 function Show-WinErrors($Found) {
     # Screen: each code with its meaning, phase, where it was found and what to do
@@ -461,6 +697,12 @@ function Show-WinErrors($Found) {
         Mute ('      Line:  ' + $c.Detail)
         Warn ('      Fix:   ' + $c.Fix)
         Mute '      The other codes of that attempt (cancel, rollback, timeouts) are usually consequences of it.'
+        Write-Host ''
+    }
+    $cs = @($Found.Cases | Where-Object { $_ })
+    if ($cs.Count) {
+        Info ('  CASES ({0}: one per failed attempt, 1 = newest)' -f $cs.Count)
+        foreach ($k in $cs) { Show-WinCaseLine $k }
         Write-Host ''
     }
     foreach ($e in $err) {
@@ -490,6 +732,79 @@ function Get-HostLine {
     } catch { }
     New-Object PSObject -Property @{ Name = $env:COMPUTERNAME; OS = $os; Build = $build }
 }
+function Format-Utc([string]$Iso) { ("$Iso" -replace 'T', ' ' -replace ':\d\dZ$', '' -replace 'Z$', '') }
+function Get-PlainCase($Case) {
+    # One case in plain words for a reader who is not a Windows specialist
+    $k = $Case; $r = $k.Root
+    $rolled = @($k.Entries | Where-Object { $_.Code -eq '0xC1900101' -or "$($_.Source)" -match '(?i)Rollback' -or "$($_.Detail)" -match '(?i)rollback' }).Count -gt 0
+    if ($k.Kind -eq 'Update') {
+        $kbn = ''; foreach ($e in @($k.Entries)) { if ("$($e.Detail)" -match '(KB\d{6,8})') { $kbn = $Matches[1]; break } }
+        $what = 'A Windows update failed to install' + $(if ($kbn) { ' (' + $kbn + ')' } else { '' }) + '.'
+    } else {
+        $what = 'The Windows upgrade failed' + $(if ($rolled) { ' and Windows went back to the previous version' } else { '' }) + '.'
+    }
+    $when = (Format-Utc $k.Start) + $(if ($k.End -and $k.End -ne $k.Start) { ' to ' + (Format-Utc $k.End) } else { '' }) + $(if ($k.Start) { ' UTC' } else { '' })
+    $c1 = $null; foreach ($x in @($k.Causes)) { if ($x.Cause -ne 'Consequence of an earlier failure') { $c1 = $x; break } }
+    $why = ''; if ($c1) { $why = $c1.Cause + '. ' }; if ($r) { $why += $r.Why }
+    $steps = @(); if ($c1) { $steps = @($c1.Steps | Select-Object -First 3) } elseif ($r) { $steps = @($r.Fix) }
+    $side = @($k.Codes).Count - 1
+    $code = $(if ($r) { $r.Code + ' (' + $r.Name + ')' } else { '' }) + $(if ($side -gt 0) { '; the other ' + $side + ' code(s) of this attempt are side effects of it' } else { '' })
+    New-Object PSObject -Property @{ What = $what; When = $when; Why = $why.Trim(); Steps = $steps; Code = $code; Rolled = $rolled }
+}
+function Get-MainCase($Found) {
+    # The case a report is about by default: the newest failed upgrade, else the newest case
+    $cs = @($Found.Cases | Where-Object { $_ })
+    foreach ($k in $cs) { if ($k.Kind -eq 'Upgrade') { return $k } }
+    if ($cs.Count) { return $cs[0] }
+    $null
+}
+function Get-ReportText($Found, $HostInfo, [string]$At, $Case) {
+    # The report of ONE case (one failed Windows upgrade attempt or update) for a person: a TL;DR mini-report,
+    # then every finding of that case: what happened, why, the timeline, the probable causes with research and
+    # fix steps. Plain ASCII text (Notepad, an e-mail, an Excel cell comment). No case: the "nothing found" report.
+    $t = @()
+    $k = $Case
+    $t += ('TL;DR - Windows ' + $(if ($k -and $k.Kind -eq 'Update') { 'update' } else { 'upgrade' }) + ' failure on ' + $HostInfo.Name + $(if ($k) { ' (case ' + $k.Id + ')' } else { '' }))
+    $t += ('Computer: ' + $HostInfo.Name + ', ' + $HostInfo.OS + ' (build ' + $HostInfo.Build + ')')
+    if (-not $k) {
+        $t += ('Checked:  ' + $At + ' UTC, last ' + $Days + ' day(s)')
+        $t += ('Result:   OK - no failed Windows upgrade or update found in the last ' + $Days + ' day(s).')
+        $t += ''
+        if (@($Found.Notes).Count) { $t += 'Could not read:'; foreach ($x in @($Found.Notes)) { if ($x) { $t += ('   ' + $x) } }; $t += '' }
+        $t += ('VmmWinErrorScan ' + $ScanVersion + ', read-only.')
+        return $t
+    }
+    $p = Get-PlainCase $k
+    $t += ('When:     ' + $p.When)
+    $t += ('Result:   FAILED - ' + $p.What)
+    if ($p.Why) { $t += ('Why:      ' + $p.Why) }
+    $n = 0; foreach ($s in $p.Steps) { $n++; $t += ($(if ($n -eq 1) { 'To fix:   ' } else { '          ' }) + $n + ') ' + "$s".Trim()) }
+    if ($p.Code) { $t += ('Code:     ' + $p.Code) }
+    $t += ''
+    $t += '=================================================================='
+    $t += ('FULL REPORT - case ' + $k.Id + ' on ' + $HostInfo.Name)
+    $t += ('Checked ' + $At + ' UTC (last ' + $Days + ' day(s)): Windows upgrade summary events, Windows Update failures,')
+    $t += 'setup logs (setuperr.log, setupact.log in $WINDOWS.~BT, Windows\Panther, Rollback) and CBS.log. Read-only.'
+    if (@($Found.Notes).Count) { $t += 'Could not read:'; foreach ($x in @($Found.Notes)) { if ($x) { $t += ('   ' + $x) } } }
+    $t += ''
+    $t += ('What happened: ' + $p.What)
+    foreach ($x in @(Get-WinCaseCard $k | Select-Object -Skip 1)) { $t += $x[1] }
+    $t += ''
+    $others = @($Found.Cases | Where-Object { $_ -and $_.Id -ne $k.Id })
+    if ($others.Count) {
+        $t += ('Other failures on this host in the last ' + $Days + ' day(s) (separate reports): ' + (@($others | ForEach-Object { 'case ' + $_.Id + ' ' + $_.Kind.ToLower() + ' ' + (Format-Utc $_.End) + ' UTC ' + $(if ($_.Root) { $_.Root.Code } else { '' }) }) -join '; '))
+        $t += ''
+    }
+    if (@($Found.Log).Count) { $t += 'Setup / CBS log error lines:'; foreach ($x in @($Found.Log)) { if ($x) { $t += ('   ' + $x) } }; $t += '' }
+    $t += ('VmmWinErrorScan ' + $ScanVersion + ', read-only. Causes and fixes from Microsoft Learn (Windows upgrade resolution procedures).')
+    $t
+}
+function Get-CaseOf($E, $Cases) {
+    # Newest case that holds this code (0 when none)
+    $k = ($E.Code -replace '^0x0000', '0x8007') + $(if ($E.Extend) { '-' + $E.Extend } else { '' })
+    foreach ($c in @($Cases | Sort-Object Id)) { foreach ($x in @($c.Codes)) { if (("$x" -replace '^0x0000', '0x8007') -eq $k) { return $c.Id } } }
+    0
+}
 function Get-RowRole($E, $Cause) {
     # 'Probable cause' for the code named by Get-WinRootCause, 'Consequence' for the other codes of that attempt
     # (up to 6 h around it), 'Earlier attempt' / 'Other' for the rest; '' when no cause was found
@@ -509,9 +824,16 @@ function ConvertTo-ReportRows($Found, $HostInfo, [string]$At) {
     $rows = @()
     foreach ($e in @($Found.Errors | Where-Object { $_ })) {
         $i = Get-WinErrorInfo $e.Code $e.Extend $e.Source $e.Detail
+        $cid = Get-CaseOf $e $Found.Cases; $role = Get-RowRole $e $Found.Cause
+        if ($cid) {
+            # Role within its own case: the case's root code is the probable cause, the rest follow from it
+            $k = @($Found.Cases | Where-Object { $_.Id -eq $cid })[0]
+            $rk = $(if ($k.Root) { ("$($k.Root.Code)" -replace '^0x0000', '0x8007') } else { '' })
+            if (("$($i.Full)" -replace '^0x0000', '0x8007') -eq $rk) { $role = 'Probable cause' } else { $role = 'Consequence' }
+        }
         $rows += New-Object PSObject -Property @{
             Host = $HostInfo.Name; OS = $HostInfo.OS; Build = $HostInfo.Build; ScannedAtUtc = $At
-            Role = (Get-RowRole $e $Found.Cause)
+            Case = $cid; Role = $role
             Code = $i.Full; Name = $i.Name; Family = $i.Family; Meaning = $i.Text; Phase = $i.Phase; Operation = $i.Operation
             FoundIn = $e.Source; FoundAtUtc = ("$($e.At)" -replace 'T', ' ' -replace 'Z$', ''); LogLine = $e.Detail; Gle = $i.Gle; Fix = $i.Hint
             ProbableCause = $(if ($Found.Cause) { $Found.Cause.Code } else { '' })
@@ -519,47 +841,78 @@ function ConvertTo-ReportRows($Found, $HostInfo, [string]$At) {
     }
     $rows
 }
+function ConvertTo-CsvText($Rows, [string[]]$Cols) {
+    $csv = @(($Cols | ForEach-Object { '"' + $_ + '"' }) -join ',')
+    foreach ($r in @($Rows)) { $csv += (($Cols | ForEach-Object { '"' + ("$($r.$_)" -replace '"', '""') + '"' }) -join ',') }
+    $csv
+}
 function Save-Report($Rows, $Found, $HostInfo, [string]$At, [string]$Dir) {
+    # One TXT report per case (_caseN.txt: TL;DR + full findings; _none.txt when nothing failed);
+    # CSV = one row per code; _cases.csv = one row per case
     if (-not (Test-Path -LiteralPath $Dir)) { New-Item -ItemType Directory -Path $Dir -Force | Out-Null }
     $base = Join-Path $Dir ('VMMWINERR_{0}_{1}' -f ($HostInfo.Name -replace '[^A-Za-z0-9_-]', '_'), (Get-Date).ToString('yyyyMMdd_HHmmss'))
-    $cols = 'Host', 'OS', 'Build', 'ScannedAtUtc', 'Role', 'Code', 'Name', 'Family', 'Meaning', 'Phase', 'Operation', 'FoundIn', 'FoundAtUtc', 'LogLine', 'Gle', 'Fix', 'ProbableCause'
-    $csv = @(($cols | ForEach-Object { '"' + $_ + '"' }) -join ',')
-    foreach ($r in @($Rows)) { $csv += (($cols | ForEach-Object { '"' + ("$($r.$_)" -replace '"', '""') + '"' }) -join ',') }
-    $txt = @(
-        'Windows upgrade / setup / update errors',
-        ('Host:     ' + $HostInfo.Name), ('OS:       ' + $HostInfo.OS + ' (build ' + $HostInfo.Build + ')'),
-        ('Scanned:  ' + $At + ' UTC, last ' + $Days + ' days (VmmWinErrorScan ' + $ScanVersion + ')'), ''
-    )
-    if (-not @($Rows).Count) { $txt += 'No Windows error code found.' }
-    if ($Found.Cause) {
-        $c = $Found.Cause
-        $txt += ('PROBABLE CAUSE: ' + $c.Code + '  ' + $c.Name)
-        $txt += ('   Why:       ' + $c.Why)
-        if ($c.Phase) { $txt += ('   Phase:     ' + $c.Phase + $(if ($c.Operation) { '; operation: ' + $c.Operation } else { '' })) }
-        $txt += ('   Found in:  ' + $c.Source + $(if ($c.At) { ' at ' + ("$($c.At)" -replace 'T', ' ' -replace 'Z$', '') + ' UTC' } else { '' }))
-        if ($c.Detail) { $txt += ('   Log line:  ' + $c.Detail) }
-        $txt += ('   Fix:       ' + $c.Fix)
-        $txt += '   The other codes of that attempt (cancel, rollback, timeouts) are listed below as consequences.'
-        $txt += ''
-    } elseif (@($Rows).Count) { $txt += 'PROBABLE CAUSE: not clear from the logs; start with the first code of the last attempt.'; $txt += '' }
-    $n = 0
-    foreach ($r in @($Rows)) {
-        $n++
-        $txt += ('{0}. {1}  {2}  ({3}){4}' -f $n, $r.Code, $r.Name, $r.Family, $(if ($r.Role) { '  [' + $r.Role + ']' } else { '' }))
-        $txt += ('   Meaning:   ' + $r.Meaning)
-        if ($r.Phase) { $txt += ('   Phase:     ' + $r.Phase + $(if ($r.Operation) { '; operation: ' + $r.Operation } else { '' })) }
-        $txt += ('   Found in:  ' + $r.FoundIn + $(if ($r.FoundAtUtc) { ' at ' + $r.FoundAtUtc + ' UTC' } else { '' }))
-        if ($r.LogLine) { $txt += ('   Log line:  ' + $r.LogLine) }
-        if ($r.Gle) { $txt += ('   gle:       ' + $r.Gle) }
-        $txt += ('   Fix:       ' + $r.Fix)
-        $txt += ''
+    $csv = ConvertTo-CsvText $Rows @('Host', 'OS', 'Build', 'ScannedAtUtc', 'Case', 'Role', 'Code', 'Name', 'Family', 'Meaning', 'Phase', 'Operation', 'FoundIn', 'FoundAtUtc', 'LogLine', 'Gle', 'Fix', 'ProbableCause')
+    $cr = @()
+    foreach ($k in @($Found.Cases | Where-Object { $_ })) {
+        $p = Get-PlainCase $k
+        $cr += New-Object PSObject -Property @{ Host = $HostInfo.Name; OS = $HostInfo.OS; Build = $HostInfo.Build; Case = $k.Id; Kind = $k.Kind
+            StartUtc = (Format-Utc $k.Start); EndUtc = (Format-Utc $k.End); WhatHappened = $p.What; RootCode = $(if ($k.Root) { $k.Root.Code } else { '' })
+            RootName = $(if ($k.Root) { $k.Root.Name } else { '' }); Why = $p.Why; FixSteps = (@($p.Steps | ForEach-Object { "$_".Trim() }) -join ' / ')
+            ProbableCauses = (@($k.Causes | ForEach-Object { $_.Cause }) -join ' / '); AllCodes = (@($k.Codes) -join ' ')
+            MoreInfo = $(if (@($k.Causes).Count) { @($k.Causes)[0].Link } else { '' }) }
     }
-    if (@($Found.Notes).Count) { $txt += 'Not read:'; foreach ($x in @($Found.Notes)) { if ($x) { $txt += ('   ' + $x) } }; $txt += '' }
-    if (@($Found.Log).Count) { $txt += 'Setup / CBS log error lines:'; foreach ($x in @($Found.Log)) { if ($x) { $txt += ('   ' + $x) } } }
+    $ccsv = ConvertTo-CsvText $cr @('Host', 'OS', 'Build', 'Case', 'Kind', 'StartUtc', 'EndUtc', 'WhatHappened', 'RootCode', 'RootName', 'Why', 'FixSteps', 'ProbableCauses', 'AllCodes', 'MoreInfo')
     $enc = New-Object Text.UTF8Encoding($false)
-    [IO.File]::WriteAllText($base + '.txt', (($txt -join "`r`n") + "`r`n"), $enc)
+    $cs = @($Found.Cases | Where-Object { $_ })
+    foreach ($k in $cs) { [IO.File]::WriteAllText($base + '_case' + $k.Id + '.txt', ((@(Get-ReportText $Found $HostInfo $At $k) -join "`r`n") + "`r`n"), $enc) }
+    if (-not $cs.Count) { [IO.File]::WriteAllText($base + '_none.txt', ((@(Get-ReportText $Found $HostInfo $At $null) -join "`r`n") + "`r`n"), $enc) }
     [IO.File]::WriteAllText($base + '.csv', (($csv -join "`r`n") + "`r`n"), $enc)
+    [IO.File]::WriteAllText($base + '_cases.csv', (($ccsv -join "`r`n") + "`r`n"), $enc)
     $base
+}
+function Set-ReportClipboard([string]$Text) {
+    # Windows clipboard, PowerShell 2.0 safe: clip.exe (Windows 7 / Server 2008 R2 and later)
+    try {
+        $clip = Join-Path $env:SystemRoot 'System32\clip.exe'
+        if ($env:SystemRoot -and (Test-Path -LiteralPath $clip)) { $Text | & $clip; if ($LASTEXITCODE -eq 0) { return $true } }
+    } catch { }
+    $false
+}
+function Test-Interactive {
+    # A person at the console: not -NoInteractive, not -NonInteractive, input not redirected
+    if ($NoInteractive -or -not [Environment]::UserInteractive) { return $false }
+    foreach ($a in [Environment]::GetCommandLineArgs()) { if ("$a" -match '^(?i)-noni') { return $false } }
+    try { if ([Console]::IsInputRedirected) { return $false } } catch { }   # .NET 4.5+; older: assume a console
+    $true
+}
+function Show-ReportLines([string[]]$Text) {
+    foreach ($l in $Text) {
+        if ($l -match '^(TL;DR|FULL REPORT|CASE \d|ALL ERROR)') { Info $l }
+        elseif ($l -match '^Result:   FAILED|^Why:') { Bad $l }
+        elseif ($l -match '^Result:   OK') { Good $l }
+        elseif ($l -match '^(To fix:|          \d\))') { Warn $l }
+        else { Write-Host $l }
+    }
+}
+function Invoke-CaseMenu($Found, $HostInfo, [string]$At) {
+    # Pick a case: its report (TL;DR + all findings of that failed attempt) is shown and put on the clipboard
+    $cs = @($Found.Cases | Where-Object { $_ })
+    while ($true) {
+        Write-Host ''
+        Info ' CASES (one per failed attempt, 1 = newest)'
+        foreach ($k in $cs) { Show-WinCaseLine $k }
+        Mute ' Case number = its report (copied to the clipboard)   Q or Enter = quit'
+        $a = "$(Read-Host ' Case')".Trim()
+        if ($a -match '^(?i)q?$') { return }
+        $k = $null; if ($a -match '^\d{1,3}$') { $k = @($cs | Where-Object { $_.Id -eq [int]$a })[0] }
+        if (-not $k) { Warn (' No case ' + $a + '. Type a case number or Q.'); continue }
+        $text = @(Get-ReportText $Found $HostInfo $At $k)
+        Write-Host ''; Show-ReportLines $text
+        if (-not $NoClipboard) {
+            if (Set-ReportClipboard ($text -join "`r`n")) { Good (' Case ' + $k.Id + ' report (TL;DR first) is on the clipboard: paste it into Notepad, an e-mail or an Excel cell comment.') }
+            else { Warn ' Could not reach the clipboard; use the case TXT file.' }
+        }
+    }
 }
 
 # ============================================================== main
@@ -572,19 +925,28 @@ try {
         $at = [DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm:ss')
         $h = Get-HostLine
         Info (' VmmWinErrorScan ' + $ScanVersion + ' - ' + $h.Name + ' - ' + $h.OS + ' (build ' + $h.Build + ')')
-        Mute (' Read-only. Looking back ' + $Days + ' days: upgrade summary events, Windows Update failures, setup and CBS log error lines.')
+        Mute (' Read-only. Looking back ' + $Days + ' day(s): upgrade summary events, Windows Update failures, setup and CBS log error lines.')
         Write-Host ''
         $found = Get-WinUpgradeError $Days $LogLines
-        Show-WinErrors $found
         $rows = @(ConvertTo-ReportRows $found $h $at)
-        if (@($found.Log).Count) { Write-Host ''; Info ' Setup / CBS log error lines'; foreach ($x in @($found.Log)) { Mute ('  ' + $x) } }
-        Write-Host ''
+        $live = Test-Interactive
+        $main = Get-MainCase $found
+        $cs = @($found.Cases | Where-Object { $_ })
+        if ($cs.Count) { Info (' CASES found in the last ' + $Days + ' day(s) (one per failed attempt, 1 = newest)'); foreach ($k in $cs) { Show-WinCaseLine $k }; Write-Host '' }
+        # The report of the main case (newest failed upgrade); at a console the menu opens the others
+        $text = @(Get-ReportText $found $h $at $main)
+        if ($live) { Show-ReportLines @($text | Select-Object -First ([Array]::IndexOf($text, '') + 1)) } else { Show-ReportLines $text }
         if (-not $NoFile) {
             $base = Save-Report $rows $found $h $at $OutDir
-            Good (' REPORT: ' + $base + '.txt  and  .csv')
-            Mute ' It holds this host''s name and OS: attach it only to the upgrade failure report.'
+            Good (' REPORTS: ' + $base + '_case<N>.txt (one per case: TL;DR + all findings),  .csv (one row per code),  _cases.csv (one row per case)')
+            Mute ' They hold this host''s name and OS (and maybe a user SID): attach them only to the upgrade failure report.'
         }
-        if ($rows.Count) { Warn (' {0} Windows error code(s) found.' -f $rows.Count + $(if ($found.Cause) { ' Probable cause: ' + $found.Cause.Code + ' ' + $found.Cause.Name + '.' } else { '' })); $code = 1 } else { Good ' No Windows error code found.' }
+        if (-not $NoClipboard) {
+            if (Set-ReportClipboard ($text -join "`r`n")) { Good $(if ($main) { ' Case ' + $main.Id + ' report (TL;DR first) is on the clipboard: paste it into Notepad, an e-mail or an Excel cell comment.' } else { ' The result is on the clipboard.' }) }
+            else { Warn ' Could not copy the report to the clipboard; use the TXT file.' }
+        }
+        if ($rows.Count) { Warn (' {0} Windows error code(s) in {1} case(s).' -f $rows.Count, @($found.Cases).Count + $(if ($found.Cause) { ' Probable cause: ' + $found.Cause.Code + ' ' + $found.Cause.Name + '.' } else { '' })); $code = 1 } else { Good ' No Windows error code found.' }
+        if ($live -and $cs.Count) { Invoke-CaseMenu $found $h $at }
     }
 } catch {
     Bad (' Scan failed: ' + (Protect-Text $_.Exception.Message) + ' (line ' + $_.InvocationInfo.ScriptLineNumber + ')')

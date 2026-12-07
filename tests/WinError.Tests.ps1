@@ -16,7 +16,7 @@ BeforeAll {
     $script:scanPath = Join-Path $script:repo 'VmMaintenance\Resources\WinError\VmmWinErrorScan.ps1'
     $script:scanText = [IO.File]::ReadAllText($script:scanPath)
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:agentPath, [ref]$null, [ref]$null)
-    foreach ($n in 'Get-WinErrorInfo', 'Get-WinRootCause', 'Read-FileTail', 'Get-WinUpgradeError', 'ConvertTo-WinErrorLines', 'Protect-Text') {
+    foreach ($n in 'Get-WinErrorInfo', 'Get-WinRootCause', 'Get-WinCaseKb', 'Get-WinErrorCases', 'Get-WinCaseCard', 'Show-WinCaseLine', 'Read-FileTail', 'Get-WinUpgradeError', 'ConvertTo-WinErrorLines', 'Protect-Text') {
         $fn = $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true) | Select-Object -First 1
         . ([scriptblock]::Create($fn.Extent.Text))
     }
@@ -126,6 +126,41 @@ Describe 'Error table (host side)' {
         $c.Fix | Should -Match '\$WINDOWS\.~BT'
         $c.Operation | Should -Be 'Migrate data (from the log)'
         Get-WinRootCause @($list[0], $list[3]) | Should -BeNullOrEmpty   # only consequences: no cause named
+    }
+    It 'groups an attempt into one case: root code, consequences, timeline, ranked causes with research' {
+        $list = @(
+            (New-Object PSObject -Property @{ Code = '0xC1900110'; Extend = ''; Source = 'setupact.log'; At = '2026-12-01T10:41:00Z'; Detail = 'Error MOUPG Result = 0xC1900110' }),
+            (New-Object PSObject -Property @{ Code = '0x0000001F'; Extend = ''; Source = 'setuperr.log (Panther\NewOs)'; At = '2026-12-01T10:00:00Z'; Detail = 'Error MIG CMigApply: Can''t switch to requested user context: S-1-5-21-1000-1000-1000-1001. [0x0000001F]' }),
+            (New-Object PSObject -Property @{ Code = '0xC1900101'; Extend = '0x4000D'; Source = 'setuperr.log'; At = '2026-11-20T09:00:00Z'; Detail = 'Result = 0xC1900101 - 0x4000D' }),
+            (New-Object PSObject -Property @{ Code = '0x800F0922'; Extend = ''; Source = 'CBS.log (Windows\Logs\CBS)'; At = '2026-12-01T10:05:00Z'; Detail = 'Error CBS Failed [HRESULT = 0x800f0922]' })
+        )
+        $cs = @(Get-WinErrorCases $list)
+        $cs.Count | Should -Be 3
+        $cs[0].Id | Should -Be 1
+        $up = @($cs | Where-Object { $_.Kind -eq 'Upgrade' -and $_.Id -eq 1 })[0]
+        $up.Root.Code | Should -Be '0x0000001F'
+        @($up.Entries).Count | Should -Be 2
+        @($up.Entries | Where-Object { $_.Role -eq 'Root' }).Code | Should -Be '0x0000001F'
+        @($up.Entries | Where-Object { $_.Role -eq 'Consequence' }).Code | Should -Be '0xC1900110'
+        @($up.Causes)[0].Cause | Should -Be 'Broken or orphaned user profile'
+        @($up.Causes)[0].Steps.Count | Should -BeGreaterThan 2
+        @($up.Causes)[0].Link | Should -Match '^https://learn\.microsoft\.com/'
+        @($up.Causes)[-1].Cause | Should -Be 'Consequence of an earlier failure'
+        $old = @($cs | Where-Object { $_.Id -eq 3 })[0]
+        @($old.Causes | ForEach-Object { $_.Cause }) | Should -Contain 'Driver or data that cannot migrate in the second boot'
+        @($cs | Where-Object { $_.Kind -eq 'Update' }).Root.Code | Should -Be '0x800F0922'
+        $card = @(Get-WinCaseCard $up | ForEach-Object { $_[1] }) -join "`n"
+        $card | Should -Match '^CASE 1  Upgrade failure'
+        $card | Should -Match 'Timeline \(oldest first\)'
+        $card | Should -Not -Match '[^\x00-\x7E]'
+        @(Get-WinErrorCases @()).Count | Should -Be 0
+    }
+    It 'the research table has a cause, research, steps and a Microsoft Learn link in every row' {
+        $r = @(Get-WinCaseKb '0xC1900101-0x30018 x' @('0x80070070 not enough space', '0xC1900208 CompatData', '0x80073712 x', '0xC1900107 x', 'driver foo.sys failed'))
+        $r.Count | Should -BeGreaterThan 5
+        foreach ($x in $r) { $x.Cause | Should -Not -BeNullOrEmpty; $x.Research | Should -Not -BeNullOrEmpty; @($x.Steps).Count | Should -BeGreaterThan 0; $x.Link | Should -Match '^https://learn\.microsoft\.com/' }
+        $r[0].Cause | Should -Be 'A device driver stopped responding'
+        $r[0].From | Should -Be 'root code'
     }
     It 'gives nothing for text that is not a code' {
         (Get-WinErrorInfo 'not a code' '').Code | Should -Be ''
@@ -272,6 +307,23 @@ Describe 'Laptop' {
         $script:clean.Health | Should -Be 'OK'
         @($script:clean.Check.WinErrors).Count | Should -Be 0
     }
+    It 'imports cases and opens a case card with ranked causes (vmm winerror -Case)' {
+        & $script:mod { param($n) Import-VmmFleet -Name $n | Out-Null } @('WE-CASE')
+        $line = New-Result 'WE-CASE' @('WinError=0xC1900110||setupact.log|2026-12-01T10:41:00Z|Error MOUPG Result = 0xC1900110',
+            'WinErrorCase=1|Upgrade|2026-12-01T10:00:00Z|2026-12-01T10:41:00Z|0x0000001F|0x0000001F 0xC1900110|A user profile could not be loaded while migrating data: broken or orphaned profile.|Check ProfileList for that SID.|Broken or orphaned user profile / Consequence of an earlier failure',
+            'WinErrorCase=x|Bad|a|b|c|d')
+        & $script:mod { param($l) Import-VmmCollectorResult -Line $l } $line | Out-Null
+        $h = & $script:mod { (Read-VmmStore).Hosts | Where-Object Name -eq 'WE-CASE' }
+        @($h.Check.WinErrorCases).Count | Should -Be 1
+        $h.Check.WinErrorCases[0].Start | Should -Be '2026-12-01 10:00:00 UTC'
+        $card = @(& $script:mod { Get-VmmWindowsError -HostName 'WE-CASE' -Case 1 -PassThru }) -join "`n"
+        $card | Should -Match 'CASE 1 on WE-CASE: Windows upgrade failure'
+        $card | Should -Match '0x0000001F\s+root'
+        $card | Should -Match '0xC1900110\s+follows from it'
+        $card | Should -Match '1\. Broken or orphaned user profile'
+        $card | Should -Match 'learn\.microsoft\.com'
+        { & $script:mod { Get-VmmWindowsError -HostName 'WE-CASE' -Case 9 } } | Should -Throw '*has no case 9*'
+    }
     It 'vmm winerror lists them and decodes a single code' {
         $rows = @(& $script:mod { Get-VmmWindowsError -PassThru })
         @($rows | Where-Object Host -eq 'WE-FAIL').Count | Should -Be 2
@@ -305,7 +357,7 @@ Describe 'Laptop' {
             $t = [IO.File]::ReadAllText("$($f.FullName)")
             if ($t -match "CardText = '([A-Za-z0-9+/=]+)'") { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) }
         }
-        $card | Should -Match 'WinErrorDays=90'
+        $card | Should -Match 'WinErrorDays=5'
         $card | Should -Match 'SetupLogLines=0'
     }
 }
@@ -334,59 +386,90 @@ Describe 'Standalone host scan (VmmWinErrorScan.ps1)' {
         $script:scanText | Should -Not -Match '(?i)Set-ItemProperty|New-ItemProperty|Remove-Item|Stop-Service|Start-Service|Set-Service|Restart-Computer|Invoke-WebRequest|Net\.WebClient|Start-Process'
     }
     It 'refuses bad arguments with exit 2' {
-        & $script:Ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script:scanPath -Days 0 -NoColor | Out-Null
+        & $script:Ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script:scanPath -Days 0 -NoColor -NoClipboard | Out-Null
         $LASTEXITCODE | Should -Be 2
-        & $script:Ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script:scanPath -OutDir 'D:\Reports' -NoColor | Out-Null
+        & $script:Ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script:scanPath -OutDir 'D:\Reports' -NoColor -NoClipboard | Out-Null
         $LASTEXITCODE | Should -Be 2
     }
     It 'a real read-only scan ends with 0 (none) or 1 (codes found), never 3' {
-        & $script:Ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script:scanPath -NoFile -NoColor | Out-Null
+        & $script:Ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script:scanPath -NoFile -NoColor -NoClipboard | Out-Null
         @(0, 1) | Should -Contain $LASTEXITCODE
     }
-    It 'writes a TXT and a CSV with code, meaning, phase, source, log line and fix' {
-        foreach ($fn in $script:scanAst.EndBlock.Statements) { if ($fn -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $fn.Name -in 'Get-RowRole', 'ConvertTo-ReportRows', 'Save-Report', 'Test-UnderTemp') { . ([scriptblock]::Create($fn.Extent.Text)) } }
-        $Days = 90; $ScanVersion = 'test'
-        $found = New-Object PSObject -Property @{ Errors = @(New-Object PSObject -Property @{ Code = '0xC1900101'; Extend = '0x4000D'; Source = 'setuperr.log ($WINDOWS.~BT\Sources\Panther)'; At = '2026-12-01T10:00:05Z'; Detail = 'Result = 0xC1900101 - 0x4000D' }); Notes = @(); Log = @() }
-        $h = New-Object PSObject -Property @{ Name = 'SCANTEST'; OS = 'Windows Server 2016'; Build = '14393' }
+    It 'writes one report per case (TL;DR + findings), a CSV per code and a CSV per case' {
+        $load = 'Format-Utc', 'Get-PlainCase', 'Get-ReportText', 'Get-MainCase', 'Get-CaseOf', 'Get-RowRole', 'ConvertTo-ReportRows', 'ConvertTo-CsvText', 'Save-Report', 'Test-UnderTemp'
+        foreach ($fn in $script:scanAst.EndBlock.Statements) { if ($fn -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $load -contains $fn.Name) { . ([scriptblock]::Create($fn.Extent.Text)) } }
+        $Days = 5; $ScanVersion = 'test'
+        $list = @(
+            (New-Object PSObject -Property @{ Code = '0xC1900110'; Extend = ''; Source = 'setupact.log'; At = '2026-12-01T10:40:00Z'; Detail = 'Error MOUPG Result = 0xC1900110' }),
+            (New-Object PSObject -Property @{ Code = '0xC1900101'; Extend = ''; Source = 'setuperr.log ($WINDOWS.~BT\Sources\Rollback)'; At = '2026-12-01T10:30:00Z'; Detail = 'Error SP Rollback 0xC1900101' }),
+            (New-Object PSObject -Property @{ Code = '0x0000001F'; Extend = ''; Source = 'setuperr.log (Panther\NewOs)'; At = '2026-12-01T10:00:00Z'; Detail = 'Error MIG CMigApply: Can''t switch to requested user context: S-1-5-21-1000-1000-1000-1001. [0x0000001F]' }),
+            (New-Object PSObject -Property @{ Code = '0x800F0922'; Extend = ''; Source = 'Windows Update (System event 20)'; At = '2026-11-30T08:00:00Z'; Detail = 'Install failed: 2026-11 Cumulative Update (KB5099999)' })
+        )
+        $found = New-Object PSObject -Property @{ Errors = $list; Notes = @(); Log = @(); Cause = (Get-WinRootCause $list); Cases = @(Get-WinErrorCases $list) }
+        @($found.Cases).Count | Should -Be 2
+        $main = Get-MainCase $found
+        $main.Kind | Should -Be 'Upgrade'
+        $main.Id | Should -Be 1
+        $h = New-Object PSObject -Property @{ Name = 'SCANTEST'; OS = 'Windows 10 Pro'; Build = '19045' }
+        $t = @(Get-ReportText $found $h '2026-12-07 12:00:00' $main)
+        $t[0] | Should -Be 'TL;DR - Windows upgrade failure on SCANTEST (case 1)'
+        $tl = ($t | Select-Object -First ([Array]::IndexOf($t, '') + 1)) -join "`r`n"
+        $tl | Should -Match 'Result:   FAILED - The Windows upgrade failed and Windows went back to the previous version\.'
+        $tl | Should -Match 'Why:      Broken or orphaned user profile'
+        $tl | Should -Match 'To fix:   1\) Look up the SID'
+        $tl | Should -Match 'Code:     0x0000001F'
+        $tl.Length | Should -BeLessThan 2000   # short enough for an Excel cell comment
+        $all = $t -join "`n"
+        $all | Should -Match 'FULL REPORT - case 1'
+        $all | Should -Match 'Timeline \(oldest first\)'
+        $all | Should -Match 'Probable causes \(ranked'
+        $all | Should -Match 'learn\.microsoft\.com'
+        $all | Should -Match 'Other failures on this host .*case 2 update'
+        $all | Should -Not -Match 'KB5099999'   # the update case has its own report
+        $all | Should -Not -Match '[^\x00-\x7E]'
         $dir = Join-Path ([IO.Path]::GetTempPath()) ('vmm-scan-' + [guid]::NewGuid().ToString('N'))
         $rows = @(ConvertTo-ReportRows $found $h '2026-12-07 12:00:00')
         $base = Save-Report $rows $found $h '2026-12-07 12:00:00' $dir
-        $txt = [IO.File]::ReadAllText($base + '.txt')
-        $txt | Should -Match '0xC1900101-0x4000D  MOSETUP_E_SETUP_PLATFORM'
-        $txt | Should -Match 'Phase:     OOBE boot'
-        $txt | Should -Match 'Found in:  setuperr\.log .* at 2026-12-01 10:00:05 UTC'
-        $txt | Should -Match 'Fix:       Second boot failed'
+        [IO.File]::ReadAllText($base + '_case1.txt') | Should -Match '^TL;DR - Windows upgrade failure'
+        [IO.File]::ReadAllText($base + '_case2.txt') | Should -Match '^TL;DR - Windows update failure'
+        [IO.File]::ReadAllText($base + '_case2.txt') | Should -Match 'KB5099999'
         $csv = @(Import-Csv -LiteralPath ($base + '.csv'))
-        $csv.Count | Should -Be 1
-        $csv[0].Code | Should -Be '0xC1900101-0x4000D'
-        $csv[0].Operation | Should -Be 'Migrate data'
+        @($csv | Where-Object { $_.Code -eq '0x0000001F' }).Role | Should -Be 'Probable cause'
+        @($csv | Where-Object { $_.Code -eq '0xC1900110' }).Role | Should -Be 'Consequence'
+        @($csv | Where-Object { $_.Code -eq '0xC1900110' }).Case | Should -Be '1'
+        @($csv | Where-Object { $_.Code -eq '0x800F0922' }).Case | Should -Be '2'
+        $cc = @(Import-Csv -LiteralPath ($base + '_cases.csv'))
+        $cc.Count | Should -Be 2
+        $cc[0].RootCode | Should -Be '0x0000001F'
+        $cc[0].WhatHappened | Should -Match 'went back to the previous version'
         Test-UnderTemp 'C:\Temp\VmmWinError' | Should -BeTrue
         Test-UnderTemp 'C:\Temp\..\Windows' | Should -BeFalse
-        $csv[0].PSObject.Properties.Name | Should -Contain 'Role'
-        $csv[0].PSObject.Properties.Name | Should -Contain 'ProbableCause'
-        $txt | Should -Match 'PROBABLE CAUSE: not clear'
         Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
     }
-    It 'puts the probable cause at the top of the TXT and marks the rows in the CSV' {
-        foreach ($fn in $script:scanAst.EndBlock.Statements) { if ($fn -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $fn.Name -in 'Get-RowRole', 'ConvertTo-ReportRows', 'Save-Report') { . ([scriptblock]::Create($fn.Extent.Text)) } }
-        $Days = 90; $ScanVersion = 'test'
-        $err = @(
-            (New-Object PSObject -Property @{ Code = '0xC1900110'; Extend = ''; Source = 'setupact.log'; At = '2026-12-01T10:40:00Z'; Detail = 'Error MOUPG Result = 0xC1900110' }),
-            (New-Object PSObject -Property @{ Code = '0x0000001F'; Extend = ''; Source = 'setuperr.log (Panther\NewOs)'; At = '2026-12-01T10:00:00Z'; Detail = 'Error MIG CMigApply: Can''t switch to requested user context: S-1-5-21-1000-1000-1000-1001. [0x0000001F]' })
-        )
-        $found = New-Object PSObject -Property @{ Errors = $err; Notes = @(); Log = @(); Cause = (Get-WinRootCause $err) }
+    It 'with nothing found writes the OK report' {
+        $load = 'Format-Utc', 'Get-PlainCase', 'Get-ReportText', 'Get-MainCase'
+        foreach ($fn in $script:scanAst.EndBlock.Statements) { if ($fn -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $load -contains $fn.Name) { . ([scriptblock]::Create($fn.Extent.Text)) } }
+        $Days = 5; $ScanVersion = 'test'
+        $found = New-Object PSObject -Property @{ Errors = @(); Notes = @(); Log = @(); Cause = $null; Cases = @() }
         $h = New-Object PSObject -Property @{ Name = 'SCANTEST'; OS = 'Windows 10 Pro'; Build = '19045' }
-        $dir = Join-Path ([IO.Path]::GetTempPath()) ('vmm-scan-' + [guid]::NewGuid().ToString('N'))
-        $rows = @(ConvertTo-ReportRows $found $h '2026-12-07 12:00:00')
-        $base = Save-Report $rows $found $h '2026-12-07 12:00:00' $dir
-        $txt = [IO.File]::ReadAllText($base + '.txt')
-        $txt.IndexOf('PROBABLE CAUSE: 0x0000001F') | Should -BeLessThan $txt.IndexOf("`r`n1. ")
-        $txt.IndexOf('PROBABLE CAUSE: 0x0000001F') | Should -BeGreaterThan 0
-        $txt | Should -Match 'Fix:       Check HKLM'
-        $csv = @(Import-Csv -LiteralPath ($base + '.csv'))
-        @($csv | Where-Object { $_.Role -eq 'Probable cause' }).Code | Should -Be '0x0000001F'
-        @($csv | Where-Object { $_.Code -eq '0xC1900110' }).Role | Should -Be 'Consequence'
-        $csv[0].ProbableCause | Should -Be '0x0000001F'
-        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        (Get-MainCase $found) | Should -BeNullOrEmpty
+        (@(Get-ReportText $found $h '2026-12-07 12:00:00' $null) -join "`n") | Should -Match 'Result:   OK - no failed Windows upgrade or update found in the last 5 day'
+    }
+    It 'case menu: a number shows that case''s report and copies it' {
+        $load = 'Format-Utc', 'Get-PlainCase', 'Get-ReportText', 'Show-ReportLines', 'Invoke-CaseMenu'
+        foreach ($fn in $script:scanAst.EndBlock.Statements) { if ($fn -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $load -contains $fn.Name) { . ([scriptblock]::Create($fn.Extent.Text)) } }
+        $Days = 5; $ScanVersion = 'test'; $NoClipboard = $false
+        function Info($t) { } function Good($t) { } function Warn($t) { } function Bad($t) { } function Mute($t) { }
+        function Write-Host { }
+        $list = @((New-Object PSObject -Property @{ Code = '0xC1900101'; Extend = '0x4000D'; Source = 'setuperr.log'; At = '2026-12-01T10:00:00Z'; Detail = 'Result = 0xC1900101 - 0x4000D' }))
+        $found = New-Object PSObject -Property @{ Errors = $list; Notes = @(); Log = @(); Cases = @(Get-WinErrorCases $list) }
+        $h = New-Object PSObject -Property @{ Name = 'SCANTEST'; OS = 'Windows 10 Pro'; Build = '19045' }
+        $script:answers = @('1', '7', 'q'); $script:ai = 0; $script:copied = @()
+        function Read-Host { $script:answers[$script:ai++] }
+        function Set-ReportClipboard([string]$Text) { $script:copied += $Text; $true }
+        Invoke-CaseMenu $found $h '2026-12-07 12:00:00'
+        $script:copied.Count | Should -Be 1
+        $script:copied[0] | Should -Match '^TL;DR - Windows upgrade failure on SCANTEST \(case 1\)'
+        $script:copied[0] | Should -Match '0xC1900101-0x4000D'
     }
 }
