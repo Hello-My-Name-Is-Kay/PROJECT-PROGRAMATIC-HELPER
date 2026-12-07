@@ -1,7 +1,7 @@
 <!-- SUMMARY: VmMaintenance: Windows PowerShell fleet console (vmm) + remote host Extractor for pre-upgrade server maintenance; hosts as tickets with counters, workflow manager (DEFAULT + own workflows), guided RDP steps, known fixes, tickets for IT, host runbook; encrypted store, no stored credentials, environment-agnostic, GitHub updates/issues/PRs; 24-column server inventory; live log pane on every screen, encrypted day logs, next SQL/Windows step per host (vmm path); maintenance tools; TL;DR at the top. SECTIONS: TLDR:6-39 | Overview:40-58 | At a glance:59-75 | Quick start:76-99 | Adding machines external dat:100-122 | Media repository:123-151 | Server inventory:152-185 | Snapshot terminal first hand:186-201 | Hands-on staging over RDP RD:202-224 | Extractor the program on the:225-286 | Last fallback no vmm no lapt:287-314 | Console UI:315-361 | CLI:362-437 | GitHub integration:438-454 | OS policy:455-469 | SQL and Windows upgrade path:470-500 | Workflow per host:501-523 | Directory tree:524-558 | Where your data lives never:559-578 | Testing:579-592 | Errors:593-607 | Public repository and licenc:608-621 | Future your work AI model wi:622-632 -->
 # VmMaintenance
 
-**Creator:** Kay (GitHub: Hello-My-Name-Is-Kay) &nbsp;|&nbsp; **Version:** 2.22.1 (alpha) &nbsp;|&nbsp; **This file:** 2026-12-07
+**Creator:** Kay (GitHub: Hello-My-Name-Is-Kay) &nbsp;|&nbsp; **Version:** 2.23.0 (alpha) &nbsp;|&nbsp; **This file:** 2026-12-07
 
 ## TL;DR
 
