@@ -1,5 +1,25 @@
-<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.22.0 - 2026-12-07:4-27 | 2.21.1 - 2026-12-07:28-49 | 2.21.0 - 2026-12-07:50-90 | 2.20.0 - 2026-11-18:91-116 | 2.19.0 - 2026-11-18:117-180 | 2.18.1 - 2026-11-18:181-196 | 2.18.0 - 2026-11-18:197-217 | 2.17.1 - 2026-11-17:218-248 | 2.17.0 - 2026-11-16:249-279 | 2.16.0 - 2026-11-16:280-307 | 2.15.2 - 2026-11-16:308-322 | 2.15.1 - 2026-11-16:323-343 | 2.15.0 - 2026-11-16:344-401 | 2.14.0 - 2026-11-15:402-422 | 2.13.0 - 2026-11-15:423-452 | 2.12.0 - 2026-11-14:453-475 | 2.11.0 - 2026-11-14:476-494 | 2.10.0 - 2026-11-14:495-513 | 2.9.0 - 2026-11-14:514-526 | 2.8.0 - 2026-11-14:527-540 | 2.7.0 - 2026-11-14:541-558 | 2.6.0 - 2026-11-14:559-566 | 2.5.0 - 2026-11-14:567-579 | 2.4.0 - 2026-11-14:580-590 | 2.3.0 - 2026-11-14:591-605 | 2.2.1 - 2026-11-14:606-612 | 2.2.0 - 2026-11-14:613-620 | 2.1.0 - 2026-11-14:621-638 | 2.0.0 - 2026-11-14:639-644 | 1.0.0 - 2026-11-14:645-650 -->
+<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.22.1 - 2026-12-07:4-23 | 2.22.0 - 2026-12-07:24-47 | 2.21.1 - 2026-12-07:48-69 | 2.21.0 - 2026-12-07:70-110 | 2.20.0 - 2026-11-18:111-136 | 2.19.0 - 2026-11-18:137-200 | 2.18.1 - 2026-11-18:201-216 | 2.18.0 - 2026-11-18:217-237 | 2.17.1 - 2026-11-17:238-268 | 2.17.0 - 2026-11-16:269-299 | 2.16.0 - 2026-11-16:300-327 | 2.15.2 - 2026-11-16:328-342 | 2.15.1 - 2026-11-16:343-363 | 2.15.0 - 2026-11-16:364-421 | 2.14.0 - 2026-11-15:422-442 | 2.13.0 - 2026-11-15:443-472 | 2.12.0 - 2026-11-14:473-495 | 2.11.0 - 2026-11-14:496-514 | 2.10.0 - 2026-11-14:515-533 | 2.9.0 - 2026-11-14:534-546 | 2.8.0 - 2026-11-14:547-560 | 2.7.0 - 2026-11-14:561-578 | 2.6.0 - 2026-11-14:579-586 | 2.5.0 - 2026-11-14:587-599 | 2.4.0 - 2026-11-14:600-610 | 2.3.0 - 2026-11-14:611-625 | 2.2.1 - 2026-11-14:626-632 | 2.2.0 - 2026-11-14:633-640 | 2.1.0 - 2026-11-14:641-658 | 2.0.0 - 2026-11-14:659-664 | 1.0.0 - 2026-11-14:665-670 -->
 # Changelog
+
+## 2.22.1 - 2026-12-07
+
+Case reports pruned after the first real-host run of 2.22.0. Still **alpha**. Copy the new `VmmWinErrorScan.ps1`,
+rebuild the Extractor with `vmm extractor`, copy the new `VmmFallback.ps1`.
+
+- **TL;DR is one short plain paragraph** (when, what failed, how and why, the error code) plus up to 3 fix steps.
+- **Attempts split correctly:** codes more than 45 minutes apart are separate runs (a cancelled run and the later
+  failed run are two cases; a run with only cancel codes says so). SetupDiag registry results join the run with
+  the same code. Lines setup ignored on purpose (`swallowing`, hwreqchk) are skipped.
+- **One entry per line:** the same line in setuperr.log and setupact.log is shown once ("also setupact.log"); bare
+  Win32 codes are read as their HRESULT (`0x0000001F` = `0x8007001F`), so one root code.
+- **Short case card (one screen):** root code and why, "How it happened" (the root and up to 4 lines within 3
+  minutes of it), side effects in one line (rollback, access denied, telemetry, timeouts), earlier codes counted;
+  every line stays in the CSV. C++ signatures and template noise are cut from log lines.
+- **Causes only with evidence:** research matches the root code and the lines right around it, never the rollback
+  side effects; the generic "consequence" entry is gone.
+- **Plain labels** for codes in the timeline and TL;DR (`setup ended (cancelled)`, `device or user profile not
+  working`...); `0x80070004` in setup apply lines is "error passed on", not "too many open files"; `0xC180010A`
+  and `0x800704C7` added.
 
 ## 2.22.0 - 2026-12-07
 
@@ -646,4 +666,4 @@ Release preparation. Still **alpha**: the label is dropped only on Kay's go (see
 
 - Original ten scripts refactored into the VmMaintenance module, all environment values moved to local config.
 
-_Last updated: 2026-12-07 13:14 UTC_
+_Last updated: 2026-12-07 13:33 UTC_
