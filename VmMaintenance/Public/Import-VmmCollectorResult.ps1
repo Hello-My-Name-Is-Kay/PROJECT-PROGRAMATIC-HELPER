@@ -45,7 +45,7 @@ function Import-VmmCollectorResult {
 
     $clean = { param($v, [int]$max = 200) $t = ("$v" -replace '[\x00-\x1F\x7F]', ' ').Trim(); if ($t.Length -gt $max) { $t = $t.Substring(0, $max) }; Protect-VmmLogText $t }
     $num = { param($v) $d = 0.0; if ([double]::TryParse("$v", [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d) -and $d -ge 0 -and $d -lt 1e6) { $d } else { $null } }
-    $f = @{}; $events = @(); $packages = @(); $invIn = @{}; $agIn = @{}; $problems = @(); $winErr = @(); $winNotes = @(); $winLog = @()
+    $f = @{}; $events = @(); $packages = @(); $invIn = @{}; $agIn = @{}; $problems = @(); $winErr = @(); $winNotes = @(); $winLog = @(); $winCause = ''
     foreach ($l in ($text -split "`n" | Select-Object -First 2000)) {
         $i = $l.IndexOf('='); if ($i -lt 1) { continue }
         $k = $l.Substring(0, $i); $v = $l.Substring($i + 1)
@@ -54,6 +54,7 @@ function Import-VmmCollectorResult {
         elseif ($k -eq 'Problem') { if ($problems.Count -lt 30) { $problems += & $clean $v 160 } }
         # Windows error codes (Code|Extend|Source|At|Detail), notes and the optional setup-log excerpt lines
         elseif ($k -eq 'WinError') { if ($winErr.Count -lt 10) { $p = @($v -split '\|', 5); if ($p.Count -ge 3) { $we = ConvertTo-VmmWinError -Code $p[0] -Extend $p[1] -Source $p[2] -At $(if ($p.Count -gt 3) { $p[3] }) -Detail $(if ($p.Count -gt 4) { $p[4] }); if ($we) { $winErr += $we } } } }
+        elseif ($k -eq 'WinErrorCause') { $p = @($v -split '\|', 5); if ("$($p[0])" -match '^(?i)0x[0-9A-F]{8}(-0x[0-9A-F]{1,5})?$') { $winCause = & $clean ($p[0] + ' (' + $(if ($p.Count -gt 1) { $p[1] }) + '): ' + $(if ($p.Count -gt 3) { $p[3] }) + ' Fix: ' + $(if ($p.Count -gt 4) { $p[4] })) 700 } }
         elseif ($k -eq 'WinErrorNote') { if ($winNotes.Count -lt 10) { $winNotes += & $clean $v 160 } }
         elseif ($k -eq 'WinErrorLog') { if ($winLog.Count -lt 200) { $winLog += & $clean $v 260 } }
         elseif ($k -match '^Inv\.([A-Za-z0-9]{1,40})$') { $invIn[$Matches[1]] = $v }
@@ -80,7 +81,7 @@ function Import-VmmCollectorResult {
         Sql = $(if ($f['Sql']) { & $clean $f['Sql'] 300 } else { 'none' }); SqlLang = $(if ("$($f['SqlLang'])" -match '^[A-Za-z0-9_#$\-]{1,40}=\d{1,5}(; ?[A-Za-z0-9_#$\-]{1,40}=\d{1,5}){0,19}$') { $f['SqlLang'] } else { '' }); Software = (($packages | Select-Object -First 20) -join '; ')
         Error = $null; Via = $via; Inv = $null; Agents = $null
         Route = 'Hands-on'; Problems = ($problems -join ' | ')   # reads that failed on the host; the rest of the snapshot is complete
-        WinErrors = @($winErr); WinErrorNotes = ($winNotes -join ' | '); WinErrorLog = @($winLog)
+        WinErrors = @($winErr); WinErrorNotes = ($winNotes -join ' | '); WinErrorLog = @($winLog); WinErrorCause = $winCause
     }
     # Inventory columns: only Auto keys from the field list, cleaned and length-capped; IP must be IPv4
     $auto = @(try { Get-VmmInventoryCatalog | Where-Object Source -eq 'Auto' | ForEach-Object Key } catch { })

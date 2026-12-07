@@ -1,5 +1,27 @@
-<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.21.0 - 2026-12-07:4-44 | 2.20.0 - 2026-11-18:45-70 | 2.19.0 - 2026-11-18:71-134 | 2.18.1 - 2026-11-18:135-150 | 2.18.0 - 2026-11-18:151-171 | 2.17.1 - 2026-11-17:172-202 | 2.17.0 - 2026-11-16:203-233 | 2.16.0 - 2026-11-16:234-261 | 2.15.2 - 2026-11-16:262-276 | 2.15.1 - 2026-11-16:277-297 | 2.15.0 - 2026-11-16:298-355 | 2.14.0 - 2026-11-15:356-376 | 2.13.0 - 2026-11-15:377-406 | 2.12.0 - 2026-11-14:407-429 | 2.11.0 - 2026-11-14:430-448 | 2.10.0 - 2026-11-14:449-467 | 2.9.0 - 2026-11-14:468-480 | 2.8.0 - 2026-11-14:481-494 | 2.7.0 - 2026-11-14:495-512 | 2.6.0 - 2026-11-14:513-520 | 2.5.0 - 2026-11-14:521-533 | 2.4.0 - 2026-11-14:534-544 | 2.3.0 - 2026-11-14:545-559 | 2.2.1 - 2026-11-14:560-566 | 2.2.0 - 2026-11-14:567-574 | 2.1.0 - 2026-11-14:575-592 | 2.0.0 - 2026-11-14:593-598 | 1.0.0 - 2026-11-14:599-604 -->
+<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.21.1 - 2026-12-07:4-25 | 2.21.0 - 2026-12-07:26-66 | 2.20.0 - 2026-11-18:67-92 | 2.19.0 - 2026-11-18:93-156 | 2.18.1 - 2026-11-18:157-172 | 2.18.0 - 2026-11-18:173-193 | 2.17.1 - 2026-11-17:194-224 | 2.17.0 - 2026-11-16:225-255 | 2.16.0 - 2026-11-16:256-283 | 2.15.2 - 2026-11-16:284-298 | 2.15.1 - 2026-11-16:299-319 | 2.15.0 - 2026-11-16:320-377 | 2.14.0 - 2026-11-15:378-398 | 2.13.0 - 2026-11-15:399-428 | 2.12.0 - 2026-11-14:429-451 | 2.11.0 - 2026-11-14:452-470 | 2.10.0 - 2026-11-14:471-489 | 2.9.0 - 2026-11-14:490-502 | 2.8.0 - 2026-11-14:503-516 | 2.7.0 - 2026-11-14:517-534 | 2.6.0 - 2026-11-14:535-542 | 2.5.0 - 2026-11-14:543-555 | 2.4.0 - 2026-11-14:556-566 | 2.3.0 - 2026-11-14:567-581 | 2.2.1 - 2026-11-14:582-588 | 2.2.0 - 2026-11-14:589-596 | 2.1.0 - 2026-11-14:597-614 | 2.0.0 - 2026-11-14:615-620 | 1.0.0 - 2026-11-14:621-626 -->
 # Changelog
+
+## 2.21.1 - 2026-12-07
+
+Fixes to the Windows error scan after the first real-host run (Windows 10 22H2). Still **alpha**. Copy the new
+`VmmWinErrorScan.ps1`, rebuild the Extractor with `vmm extractor`, copy the new `VmmFallback.ps1`.
+
+- **Only real errors:** `CBS.log` and `setupact.log` lines count only at the `Error`/`Fatal` level; CBS `Info` lines
+  that say "Failed" (`TiAttemptedInitialization 0x80070002`, `OpenPackage 0x800F0805`) are no longer listed.
+- **Probable cause:** `Get-WinRootCause` picks the first real error of the last setup attempt (MigApply / user
+  context, drivers, disk space, then extend codes; rollback, cancel, telemetry and CBS/Windows Update codes are
+  skipped as consequences). "Can't switch to requested user context: <SID>" = broken or orphaned profile, with the
+  ProfileList / backup / `$WINDOWS.~BT` fix. Shown first on screen, at the top of the TXT, CSV columns `Role`
+  (Probable cause / Consequence / Earlier attempt / Other) and `ProbableCause`, result line `WinErrorCause=`
+  (imported by the laptop, shown by `vmm winerror`).
+- **Phase without event 1001:** taken from the log place and text (Rollback, NewOs, SafeOS, pre-OOBEBoot, MigApply,
+  CDlpTask), marked `(from the log)`.
+- **More codes:** bare Win32 codes (`0x0000001F`, `0x00000005`) decoded as their `0x8007xxxx` HRESULT and
+  deduplicated with it; `gle=` values decoded (CSV column `Gle`); about 45 more `0xC19001xx`/`0xC19002xx` MOSETUP
+  codes, `0xC1800104`, `0x80070004`, `0x8007007F`, `0x80070032`.
+- **Long log lines** keep their start and the code (the 200-character cut lost the code); up to 6 lines per log.
+- **Tests:** decoding, phase from the log, gle, root cause (sanitized sample, no real host or SID), CBS Info lines,
+  dedupe, TXT/CSV probable cause.
 
 ## 2.21.0 - 2026-12-07
 
@@ -600,4 +622,4 @@ Release preparation. Still **alpha**: the label is dropped only on Kay's go (see
 
 - Original ten scripts refactored into the VmMaintenance module, all environment values moved to local config.
 
-_Last updated: 2026-11-18 01:00 UTC_
+_Last updated: 2026-12-07 12:51 UTC_

@@ -34,17 +34,21 @@ function Get-VmmWindowsError {
         if (-not $c -or -not $c.PSObject.Properties['WinErrors']) { continue }
         foreach ($e in @($c.WinErrors | Where-Object { $_ })) {
             [pscustomobject]@{ Host = $h.Name; Code = $e.Full; Name = $e.Name; Phase = $e.Phase; Operation = $e.Operation; Meaning = $e.Text
-                               Found = $e.Source; At = $e.At; Line = $e.Detail; Do = $e.Hint; Checked = "$($c.CheckedAt)" }
+                               Found = $e.Source; At = $e.At; Line = $e.Detail; Gle = $(if ($e.PSObject.Properties['Gle']) { $e.Gle } else { '' }); Do = $e.Hint; Checked = "$($c.CheckedAt)" }
         }
     }
     $rows = @($rows)
     if ($PassThru) { return $rows }
     if (-not $rows) { Write-VmmLog 'No Windows error codes in the last checks and host results.' -Level Success; return }
+    foreach ($h in @((Read-VmmStore).Hosts | Where-Object { -not $HostName -or $HostName -contains $_.Name } | Sort-Object Name)) {
+        if ($h.Check -and $h.Check.PSObject.Properties['WinErrorCause'] -and $h.Check.WinErrorCause) { Write-VmmLog "$($h.Name): PROBABLE CAUSE $($h.Check.WinErrorCause)" -Level Warn }
+    }
     foreach ($r in $rows) {
         Write-VmmLog "$($r.Host): $($r.Code) $($r.Name) ($($r.Found)$(if ($r.At) { ", $($r.At)" }))" -Level Error
         Write-VmmLog "  $($r.Meaning)" -Level Plain
         if ($r.Phase) { Write-VmmLog "  Phase: $($r.Phase); operation: $($r.Operation)" -Level Plain }
         if ($r.Line) { Write-VmmLog "  Line: $($r.Line)" -Level Muted }
+        if ($r.Gle) { Write-VmmLog "  gle: $($r.Gle)" -Level Muted }
         Write-VmmLog "  Do: $($r.Do)" -Level Info
     }
     if ($Log) {

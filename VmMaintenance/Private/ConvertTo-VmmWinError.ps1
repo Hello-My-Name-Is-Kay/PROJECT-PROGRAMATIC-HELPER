@@ -10,10 +10,11 @@ function ConvertTo-VmmWinError {
     $when = ''
     if ("$At" -match '^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)(Z| UTC)$') { $when = "$($Matches[1]) $($Matches[2]) UTC" }
     elseif ($At -is [datetime]) { $when = $At.ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss') + ' UTC' }
-    $i = Get-VmmWindowsErrorInfo -Code "$Code".Trim() -Extend $x
+    $src = & $clean $Source 120; $det = & $clean $Detail 300
+    $i = Get-VmmWindowsErrorInfo -Code "$Code".Trim() -Extend $x -Source $src -Detail $det
     [pscustomobject]@{
         Code = $i.Code; Extend = $i.Extend; Full = $i.Full; Name = $i.Name; Family = $i.Family; Text = $i.Text
-        Phase = $i.Phase; Operation = $i.Operation; Hint = $i.Hint
-        Source = (& $clean $Source 120); At = $when; Detail = (& $clean $Detail 200)
+        Phase = $i.Phase; Operation = $i.Operation; Hint = $i.Hint; Gle = $i.Gle
+        Source = $src; At = $when; Detail = $det
     }
 }

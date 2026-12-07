@@ -1,7 +1,7 @@
-<!-- SUMMARY: VmMaintenance: Windows PowerShell fleet console (vmm) + remote host Extractor for pre-upgrade server maintenance; hosts as tickets with counters, workflow manager (DEFAULT + own workflows), guided RDP steps, known fixes, tickets for IT, host runbook; encrypted store, no stored credentials, environment-agnostic, GitHub updates/issues/PRs; 24-column server inventory; live log pane on every screen, encrypted day logs, next SQL/Windows step per host (vmm path); maintenance tools; TL;DR at the top. SECTIONS: TLDR:6-39 | Overview:40-58 | At a glance:59-75 | Quick start:76-99 | Adding machines external dat:100-122 | Media repository:123-151 | Server inventory:152-185 | Snapshot terminal first hand:186-201 | Hands-on staging over RDP RD:202-224 | Extractor the program on the:225-286 | Last fallback no vmm no lapt:287-307 | Console UI:308-354 | CLI:355-430 | GitHub integration:431-447 | OS policy:448-462 | SQL and Windows upgrade path:463-493 | Workflow per host:494-516 | Directory tree:517-551 | Where your data lives never:552-571 | Testing:572-585 | Errors:586-600 | Public repository and licenc:601-614 | Future your work AI model wi:615-625 -->
+<!-- SUMMARY: VmMaintenance: Windows PowerShell fleet console (vmm) + remote host Extractor for pre-upgrade server maintenance; hosts as tickets with counters, workflow manager (DEFAULT + own workflows), guided RDP steps, known fixes, tickets for IT, host runbook; encrypted store, no stored credentials, environment-agnostic, GitHub updates/issues/PRs; 24-column server inventory; live log pane on every screen, encrypted day logs, next SQL/Windows step per host (vmm path); maintenance tools; TL;DR at the top. SECTIONS: TLDR:6-39 | Overview:40-58 | At a glance:59-75 | Quick start:76-99 | Adding machines external dat:100-122 | Media repository:123-151 | Server inventory:152-185 | Snapshot terminal first hand:186-201 | Hands-on staging over RDP RD:202-224 | Extractor the program on the:225-286 | Last fallback no vmm no lapt:287-311 | Console UI:312-358 | CLI:359-434 | GitHub integration:435-451 | OS policy:452-466 | SQL and Windows upgrade path:467-497 | Workflow per host:498-520 | Directory tree:521-555 | Where your data lives never:556-575 | Testing:576-589 | Errors:590-604 | Public repository and licenc:605-618 | Future your work AI model wi:619-629 -->
 # VmMaintenance
 
-**Creator:** Kay (GitHub: Hello-My-Name-Is-Kay) &nbsp;|&nbsp; **Version:** 2.21.0 (alpha) &nbsp;|&nbsp; **This file:** 2026-12-07
+**Creator:** Kay (GitHub: Hello-My-Name-Is-Kay) &nbsp;|&nbsp; **Version:** 2.21.1 (alpha) &nbsp;|&nbsp; **This file:** 2026-12-07
 
 ## TL;DR
 
@@ -304,6 +304,10 @@ Details: [docs/FALLBACK.md](docs/FALLBACK.md).
 writes `VMMWINERR_<HOST>_<time>.txt` + `.csv` in `C:\Temp\VmmWinError` (`-OutDir` under `C:\Temp`, `-NoFile` for
 screen only, `-LogLines 20` adds error lines per log). Exit 0 none found, 1 codes found, 2 bad arguments, 3 scan
 failed. Safe in business hours: it changes nothing. Same error table as the Extractor and the Fallback.
+From 2.21.1 the report opens with a **PROBABLE CAUSE** (the first real error of the last attempt, e.g. a broken user
+profile in MigApply with the SID and the ProfileList fix) and marks the other codes as consequences (CSV columns
+`Role`, `ProbableCause`, `Gle`). CBS/setupact `Info` lines are ignored; without an extend code the phase and operation
+come from the log (`(from the log)`); bare Win32 codes (`0x0000001F`) and `gle=` values are decoded.
 
 ## Console UI
 
@@ -621,4 +625,4 @@ model), signed in with your work account. Every change would come back as a diff
 in the console; no credentials, and no write access outside the vmm config and reports folders.
 Details and the access request text: [docs/AI.md](docs/AI.md).
 
-_Last updated: 2026-11-18 01:00 UTC_
+_Last updated: 2026-12-07 12:51 UTC_
