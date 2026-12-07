@@ -94,7 +94,7 @@ param(
     [switch]$Help
 )
 
-$FallbackVersion = '2.22.0'
+$FallbackVersion = '2.22.1'
 $ErrorActionPreference = 'Stop'
 $Script:SelfPath = $MyInvocation.MyCommand.Path
 $Script:Inv = [Globalization.CultureInfo]::InvariantCulture
@@ -622,7 +622,9 @@ function Get-WinErrorInfo([string]$Code, [string]$Extend, [string]$Source, [stri
         'C1900403' = @('MOSETUP_E_UA_CORRUPT_PAYLOAD_FILES', 'The payload files are corrupt.', 'Copy the media again and check its hash.')
         'C1900405' = @('MOSETUP_E_UA_BOX_CRASHED', 'The installation process ended unexpectedly.', 'Reboot and run setup again; look for the first error before it.')
         'C1800104' = @('SETUP_DOWNLOAD_TASK_CANCELLED', 'A setup download / dynamic update task was cancelled (CDlpTask::Cancel). Not in the Microsoft list: named from the log.', 'Usually a consequence of setup stopping: the cause is the first error before it.')
-        '80070004' = @('ERROR_TOO_MANY_OPEN_FILES', 'Win32 error 4 (too many open files); in setup apply lines it is often passed on from an earlier failure.', 'Look at the error just before it in the same log (MigApply, SP) for the real cause.')
+        '80070004' = @('WIN32_4 (passed on)', 'Error 4 handed on by the step that failed before it (in setup apply lines it is not "too many open files"); not a cause by itself.', 'Use the error just before it in the same log (MigApply, SP) for the real cause.')
+        'C180010A' = @('SETUP_DOWNLOAD_TASK_CANCEL', 'A setup download / dynamic update task was cancelled (CDlpTask::Cancel). Not in the Microsoft list: named from the log.', 'Usually a consequence of setup stopping: the cause is the first error before it.')
+        '800704C7' = @('ERROR_CANCELLED', 'The operation was cancelled (Win32 1223): by the user, a timeout or setup itself.', 'Usually a consequence: look at what happened just before it.')
         '8007007F' = @('ERROR_PROC_NOT_FOUND', 'The specified procedure could not be found (a DLL entry point).', 'Mostly a side note on setup lines (gle=); look at the result code on the same line.')
         '80070032' = @('ERROR_NOT_SUPPORTED', 'The request is not supported.', 'Look at the log line for the component.')
         '80240FFF' = @('WU_E_UNEXPECTED', 'Windows Update failed (often WSUS synchronising an upgrade as a normal update).', 'Install from local media; ask the WSUS owner to check the Upgrades classification.')
@@ -697,9 +699,16 @@ function Get-WinErrorInfo([string]$Code, [string]$Extend, [string]$Source, [stri
             $gle = '0x' + $g + ' (Win32 ' + [Convert]::ToInt32($g.Substring(4), 16) + $(if ($gt) { ': ' + $gt } else { '' }) + ')'
         }
     }
+    # A plain label for people who are not Windows specialists (timeline, TL;DR)
+    $plain = @{ 'C1900101' = 'rolled back to the old Windows'; 'C1900110' = 'setup ended (cancelled)'; 'C1800104' = 'setup download cancelled'; 'C180010A' = 'setup download cancelled'
+        'C1900106' = 'setup terminated'; 'C1900108' = 'error report written'; '800705B4' = 'diagnostics timed out'; '80070057' = 'telemetry step failed (harmless)'; '800704C7' = 'operation cancelled'
+        '8007001F' = 'device or user profile not working'; '80070004' = 'step failed (error passed on)'; '80070005' = 'access denied'; '80070002' = 'file not found'; '80070003' = 'path not found'
+        '80070070' = 'not enough disk space'; 'C190020E' = 'not enough disk space'; 'C1900208' = 'blocked by an incompatible app or driver'; '800F0922' = 'update installers failed'; '8007042B' = 'process ended during setup'; '800736B7' = 'user context could not be set' }
+    $pl = ''; if ($plain.ContainsKey($c)) { $pl = $plain[$c] }
     if ($bare) { $c = $bare; if ($name) { $name = $name + ' (Win32)' } }
+    if (-not $pl) { $pl = $name }
     $full = ''; if ($c) { $full = '0x' + $c; if ($x) { $full += '-0x' + $x } }
-    New-Object PSObject -Property @{ Code = $(if ($c) { '0x' + $c } else { '' }); Extend = $(if ($x) { '0x' + $x } else { '' }); Full = $full; Name = $name; Text = $text; Hint = $hint; Phase = $phase; Operation = $op; Family = $family; Gle = $gle }
+    New-Object PSObject -Property @{ Code = $(if ($c) { '0x' + $c } else { '' }); Extend = $(if ($x) { '0x' + $x } else { '' }); Full = $full; Name = $name; Text = $text; Hint = $hint; Phase = $phase; Operation = $op; Family = $family; Gle = $gle; Plain = $pl }
 }
 function Get-WinRootCause($List) {
     # The probable root cause of the LAST failed attempt: the earliest error in it that is not a known consequence
@@ -731,6 +740,15 @@ function Get-WinRootCause($List) {
         $fix = 'Check HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList for that SID (path, .bak twin); back up the profile folder, remove the stale profile (User Profiles dialog, or the key after a backup), delete $WINDOWS.~BT on every drive, reboot, run setup again.'
     } elseif ($d -match '(?i)([A-Za-z0-9_-]+\.sys)\b') { $why = 'A driver failed: ' + $Matches[1] + '. ' + $i.Text; $fix = 'Update or uninstall ' + $Matches[1] + ' (and its agent), detach unused devices, run setup again.' }
     New-Object PSObject -Property @{ Code = $i.Full; Name = $i.Name; Phase = $i.Phase; Operation = $i.Operation; Why = $why; Fix = $fix; Source = $pick.Source; At = $pick.At; Detail = $pick.Detail }
+}
+function Get-WinHumanLine([string]$Text) {
+    # The readable part of a setup log line: no C++ signatures or template noise, at most 180 characters
+    $t = "$Text"
+    $t = $t -replace '\s+(int|void|long|bool|unsigned|class|struct|HRESULT)\s+__\w+\s.*$', '' -replace '\s+__cdecl\s.*$', ''
+    for ($n = 0; $n -lt 6 -and $t -match '<[^<>]*>'; $n++) { $t = $t -replace '<[^<>]*>', '' }
+    $t = ($t -replace '\s+', ' ').Trim()
+    if ($t.Length -gt 180) { $t = $t.Substring(0, 177) + '...' }
+    $t
 }
 function Get-WinCaseKb([string]$RootText, [string[]]$OtherText) {
     # Built-in research on the cause(s), compiled from Microsoft Learn (Windows upgrade resolution procedures,
@@ -847,52 +865,70 @@ function Get-WinCaseKb([string]$RootText, [string[]]$OtherText) {
     @($out | Where-Object { $_.Cause -ne 'Consequence of an earlier failure' }) + @($out | Where-Object { $_.Cause -eq 'Consequence of an earlier failure' })
 }
 function Get-WinErrorCases($List) {
-    # Cases: one per failed attempt. Setup codes closer than 6 h to each other are one upgrade attempt; servicing /
-    # Windows Update codes likewise one update case. Each case: Id (1 = newest), Kind, Start, End, Root (probable
-    # cause), Entries (timeline, oldest first, each with Role Root / Consequence / Related), Codes, Causes (research).
+    # Cases: one per setup run. Codes less than 45 minutes apart are one attempt (a run that ended and a later new
+    # run are two cases); Windows Update / servicing codes form their own cases the same way. The same line found in
+    # setuperr.log and setupact.log is one entry ('also ...'). Each case: Id (1 = newest), Kind, Start, End, Root
+    # (probable cause), Entries (timeline, oldest first; Role Root / Context / Before / Side effect), Codes, Causes
+    # (research with evidence: from the root code and the lines right around it only).
     $all = @($List | Where-Object { $_ })
     $groups = @()
     foreach ($kind in @('Upgrade', 'Update')) {
         $mine = @($all | Where-Object { ("$($_.Source)" -match '(?i)CBS|Windows Update|Servicing') -eq ($kind -eq 'Update') })
         $timed = @($mine | Where-Object { $_.At } | Sort-Object At)
-        $cur = @(); $prev = $null
+        $cur = @(); $prev = $null; $mg = @()
         foreach ($e in $timed) {
             $t = [DateTime]::Parse(("$($e.At)" -replace 'Z$', ''), $Script:Inv)
-            if ($prev -and ($t - $prev).TotalHours -gt 6) { $groups += , @($kind, $cur); $cur = @() }
+            if ($prev -and ($t - $prev).TotalMinutes -gt 45) { $mg += , $cur; $cur = @() }
             $cur += $e; $prev = $t
         }
-        $untimed = @($mine | Where-Object { -not $_.At })
-        if ($cur.Count -or $untimed.Count) { $groups += , @($kind, @($cur + $untimed)) }   # untimed (SetupDiag registry) joins the newest
+        if ($cur.Count) { $mg += , $cur }
+        foreach ($u in @($mine | Where-Object { -not $_.At })) {
+            # Untimed (SetupDiag registry): the attempt that has the same code, else the newest
+            $k = $u.Code + '|' + $u.Extend; $to = $mg.Count - 1
+            for ($x = 0; $x -lt $mg.Count; $x++) { foreach ($e in $mg[$x]) { if (($e.Code + '|' + $e.Extend) -eq $k -or $e.Code -eq $u.Code) { $to = $x } } }
+            if ($to -ge 0) { $mg[$to] = @($mg[$to]) + $u } else { $mg += , @($u) }
+        }
+        foreach ($m in $mg) { $groups += , @($kind, $m) }
     }
     $cases = @()
     foreach ($g in $groups) {
-        $ent = @($g[1] | ForEach-Object { New-Object PSObject -Property @{ Code = $_.Code; Extend = $_.Extend; Source = $_.Source; At = $_.At; Detail = $_.Detail; Role = '' } })
+        # One entry per code + readable line; the other log that has it too is named in Source
+        $ent = @(); $idx = @{}
+        foreach ($x in @($g[1])) {
+            $hl = Get-WinHumanLine $x.Detail
+            $k = $x.Code + '|' + $x.Extend + '|' + ($hl -replace '^\S+ \S+ ', '')
+            $src = "$($x.Source)"
+            if ($idx.ContainsKey($k)) { $o = $idx[$k]; $sn = ($src -split ' \(')[0]; if ($o.Source -notmatch [regex]::Escape($sn)) { $o.Source = $o.Source + ' (also ' + $sn + ')' }; continue }
+            $o = New-Object PSObject -Property @{ Code = $x.Code; Extend = $x.Extend; Source = $src; At = $x.At; Detail = $x.Detail; Line = $hl; Role = '' }
+            $idx[$k] = $o; $ent += $o
+        }
         $root = $null
         if ($g[0] -eq 'Upgrade') { try { $root = Get-WinRootCause $ent } catch { } }
-        $rk = ''
-        if ($root) { $rk = ("$($root.Code)" -replace '^0x0000', '0x8007') }
-        elseif ($ent.Count) {
+        if (-not $root -and $ent.Count) {
             $f = $ent[0]; $i = Get-WinErrorInfo $f.Code $f.Extend $f.Source $f.Detail
             $root = New-Object PSObject -Property @{ Code = $i.Full; Name = $i.Name; Phase = $i.Phase; Operation = $i.Operation; Why = $i.Text; Fix = $i.Hint; Source = $f.Source; At = $f.At; Detail = $f.Detail }
-            $rk = ("$($i.Full)" -replace '^0x0000', '0x8007')
         }
-        $rootSeen = $false; $codes = @()
+        $rk = ''; $rt = $null
+        if ($root) { $rk = "$($root.Code)"; if ($root.At) { $rt = [DateTime]::Parse(("$($root.At)" -replace 'Z$', ''), $Script:Inv) } }
+        $cons = '(?i)^0x(C1900110|C1800104|C180010A|C1900106|C1900108|C1900111|C1900101|800705B4|80070057|800704C7)$'
+        $rootSeen = $false; $codes = @(); $ctx = 0
         foreach ($e in $ent) {
             $full = $e.Code + $(if ($e.Extend) { '-' + $e.Extend } else { '' })
             if ($codes -notcontains $full) { $codes += $full }
-            $k = ($full -replace '^0x0000', '0x8007')
-            if (-not $rootSeen -and $k -eq $rk -and (-not $root.At -or "$($e.At)" -eq "$($root.At)")) { $e.Role = 'Root'; $rootSeen = $true }
-            elseif ($root -and $root.At -and $e.At -and "$($e.At)" -lt "$($root.At)") { $e.Role = 'Before' }
-            elseif ($k -eq $rk) { $e.Role = 'Same code' }
-            else { $e.Role = 'Consequence' }
+            $dt = $null; if ($e.At -and $rt) { $dt = ([DateTime]::Parse(("$($e.At)" -replace 'Z$', ''), $Script:Inv) - $rt).TotalMinutes }
+            if (-not $rootSeen -and $full -eq $rk -and (-not $root.At -or "$($e.At)" -eq "$($root.At)")) { $e.Role = 'Root'; $rootSeen = $true }
+            elseif ($null -ne $dt -and $dt -lt -3) { $e.Role = 'Before' }
+            elseif ($null -ne $dt -and $dt -le 3 -and $ctx -lt 4 -and $e.Code -notmatch $cons -and "$($e.Source)" -notmatch '(?i)Rollback') { $e.Role = 'Context'; $ctx++ }
+            else { $e.Role = 'Side effect' }
         }
         $times = @($ent | Where-Object { $_.At } | ForEach-Object { "$($_.At)" } | Sort-Object)
         $rootText = ''; $other = @()
-        foreach ($e in $ent) { $t = $e.Code + $(if ($e.Extend) { '-' + $e.Extend } else { '' }) + ' ' + $e.Detail; if ($e.Role -eq 'Root') { $rootText = $t } else { $other += $t } }
+        foreach ($e in $ent) { $t = $e.Code + $(if ($e.Extend) { '-' + $e.Extend } else { '' }) + ' ' + $e.Detail; if ($e.Role -eq 'Root') { $rootText = $t } elseif ($e.Role -eq 'Context') { $other += $t } }
         if (-not $rootText -and $root) { $rootText = "$($root.Code) $($root.Detail)" }
+        $causes = @(Get-WinCaseKb $rootText $other | Where-Object { $_.Cause -ne 'Consequence of an earlier failure' -or $_.From -eq 'root code' })
         $cases += New-Object PSObject -Property @{
             Id = 0; Kind = $g[0]; Start = $(if ($times.Count) { $times[0] } else { '' }); End = $(if ($times.Count) { $times[$times.Count - 1] } else { '' })
-            Root = $root; Entries = $ent; Codes = $codes; Causes = @(Get-WinCaseKb $rootText $other)
+            Root = $root; Entries = $ent; Codes = $codes; Causes = $causes
         }
     }
     $n = 0
@@ -901,37 +937,43 @@ function Get-WinErrorCases($List) {
     $sorted
 }
 function Get-WinCaseCard($Case) {
-    # The info card of one case as lines @(role, text); role = Title, Bad, Warn, Good, Mute, Plain.
+    # The info card of one case, one screen: root code and why, how it happened (the root and the lines right
+    # around it), the side effects in one line, the probable causes that have evidence with their fix steps.
+    # Lines @(role, text); role = Title, Bad, Warn, Good, Mute, Plain. Every log line is in the CSV.
     $c = $Case; $r = $c.Root; $l = @()
-    $when = ("$($c.Start)" -replace 'T', ' ' -replace 'Z$', '') + $(if ($c.End -and $c.End -ne $c.Start) { ' to ' + ("$($c.End)" -replace 'T', ' ' -replace 'Z$', '') } else { '' }) + $(if ($c.Start) { ' UTC' } else { '' })
+    $when = ("$($c.Start)" -replace 'T', ' ' -replace ':\d\dZ$', '') + $(if ($c.End -and $c.End -ne $c.Start) { ' to ' + ("$($c.End)" -replace 'T', ' ' -replace ':\d\dZ$', '') } else { '' }) + $(if ($c.Start) { ' UTC' } else { '' })
     $l += , @('Title', ('CASE {0}  {1} failure  {2}' -f $c.Id, $c.Kind, $when))
     if ($r) {
-        $l += , @('Bad', ('  Root code:   {0}  {1}' -f $r.Code, $r.Name))
-        $l += , @('Plain', ('  Why:         ' + $r.Why))
-        if ($r.Phase) { $l += , @('Plain', ('  Phase:       ' + $r.Phase + $(if ($r.Operation) { '; operation: ' + $r.Operation } else { '' }))) }
-        $l += , @('Plain', ('  Found in:    ' + $r.Source + $(if ($r.At) { ' at ' + ("$($r.At)" -replace 'T', ' ' -replace 'Z$', '') + ' UTC' } else { '' })))
-        if ($r.Detail) { $l += , @('Mute', ('  Log line:    ' + $r.Detail)) }
-        $l += , @('Warn', ('  Fix:         ' + $r.Fix))
+        $ri = Get-WinErrorInfo (("$($r.Code)" -split '-')[0]) $(if ("$($r.Code)" -match '-(0x[0-9A-F]+)$') { $Matches[1] } else { '' })
+        $l += , @('Bad', ('  Root code:  {0}  {1}' -f $r.Code, $ri.Plain))
+        $l += , @('Plain', ('  Why:        ' + $r.Why))
+        if ($r.Phase) { $l += , @('Plain', ('  Setup step: ' + ("$($r.Phase)" -replace '\s*\((?!from the log)[^()]*\)', '') + $(if ($r.Operation) { '; ' + ("$($r.Operation)" -replace '\s*\(from the log\)', '') } else { '' }))) }
+        $l += , @('Mute', ('  Found in:   ' + $r.Source + $(if ($r.At) { ' at ' + ("$($r.At)" -replace 'T', ' ' -replace 'Z$', '') + ' UTC' } else { '' })))
     }
-    $l += , @('Title', '  Timeline (oldest first)')
-    foreach ($e in @($c.Entries)) {
+    $l += , @('Title', '  How it happened')
+    foreach ($e in @(@($c.Entries | Where-Object { $_.Role -eq 'Root' }) + @($c.Entries | Where-Object { $_.Role -eq 'Context' }))) {
         $i = Get-WinErrorInfo $e.Code $e.Extend $e.Source $e.Detail
-        $role = $(if ($e.Role -eq 'Root') { 'Bad' } elseif ($e.Role -eq 'Consequence') { 'Warn' } else { 'Plain' })
-        $l += , @($role, ('   {0}  {1,-20} {2,-12} {3}' -f ("$($e.At)" -replace 'T', ' ' -replace 'Z$', ''), $i.Full, $e.Role, $i.Name))
-        $l += , @('Mute', ('        ' + (($e.Source -split ';')[0]) + ': ' + $e.Detail))
-        if ($i.Gle) { $l += , @('Mute', ('        gle ' + $i.Gle)) }
+        $l += , @($(if ($e.Role -eq 'Root') { 'Bad' } else { 'Plain' }), ('   {0}  {1}  {2}' -f ("$($e.At)" -replace '^\d{4}-\d\d-\d\dT', '' -replace 'Z$', ''), $i.Full, $i.Plain))
+        $l += , @('Mute', ('        ' + $e.Line))
     }
+    $side = @($c.Entries | Where-Object { $_.Role -eq 'Side effect' })
+    if ($side.Count) {
+        $names = @(); foreach ($e in $side) { $p = (Get-WinErrorInfo $e.Code $e.Extend).Plain; if ($names -notcontains $p) { $names += $p } }
+        $rolled = @($side | Where-Object { $_.Code -eq '0xC1900101' -or "$($_.Source)" -match '(?i)Rollback' }).Count -gt 0
+        $l += , @('Warn', ('  After that: ' + $(if ($rolled) { 'setup rolled back to the old Windows; ' } else { '' }) + $side.Count + ' side-effect code(s): ' + (($names | Select-Object -First 5) -join ', ') + '. All lines: see the CSV.'))
+    }
+    $before = @($c.Entries | Where-Object { $_.Role -eq 'Before' }).Count
+    if ($before) { $l += , @('Mute', ('  Earlier in the same run: ' + $before + ' code(s) that did not stop setup (in the CSV).')) }
     $k = 0
     foreach ($x in @($c.Causes)) {
         $k++
-        if ($k -eq 1) { $l += , @('Title', '  Probable causes (ranked; built-in research from Microsoft Learn)') }
-        $l += , @($(if ($k -eq 1) { 'Bad' } else { 'Warn' }), ('   {0}. {1}  (from the {2})' -f $k, $x.Cause, $x.From))
+        if ($k -eq 1) { $l += , @('Title', '  Probable cause (from the evidence above; research from Microsoft Learn)') }
+        $l += , @($(if ($k -eq 1) { 'Bad' } else { 'Warn' }), ('   {0}. {1}' -f $k, $x.Cause))
         $l += , @('Plain', ('      ' + $x.Research))
         $s = 0; foreach ($st in @($x.Steps)) { $s++; $l += , @('Good', ('      ' + $s + ') ' + $st.Trim())) }
         $l += , @('Mute', ('      More: ' + $x.Link))
     }
-    if (-not @($c.Causes).Count) { $l += , @('Mute', '  No built-in research for these codes yet.') }
-    if ($r -and $r.Code) { $l += , @('Mute', ('  Search: https://learn.microsoft.com/en-us/search/?terms=' + $r.Code)) }
+    if (-not @($c.Causes).Count -and $r) { $l += , @('Warn', ('  Fix: ' + $r.Fix)) }
     $l
 }
 function Show-WinCase($Case) {
@@ -963,6 +1005,7 @@ function Get-WinUpgradeError([int]$Days, [int]$LogLines) {
     $add = {
         param($Code, $Ext, $Src, $At, $Detail)
         $c = "$Code".ToUpper(); if ($skip -contains $c) { return }
+        if ($c -match '^0000([0-9A-F]{4})$') { $c = '8007' + $Matches[1] }   # bare Win32 code = its HRESULT (0x0000001F = 0x8007001F)
         $t = ''; if ($At) { try { $t = ([DateTime]$At).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } catch { } }
         $r = ("$Detail" -replace '[^\x20-\x7E]', ' ' -replace '\s+', ' ').Trim()
         if ($r.Length -gt 280) {
@@ -1038,6 +1081,7 @@ function Get-WinUpgradeError([int]$Days, [int]$LogLines) {
             $l = $lines[$i]
             if ($isAct -and $l -notmatch '^\S+ \S+,? +Error\b' -and $l -notmatch '(?i)overall result') { continue }
             if ($isCbs -and $l -notmatch '^\S+ \S+,? +(Error|Fatal)\b') { continue }   # CBS Info/Warning lines say 'Failed' too: not errors
+            if ($l -match '(?i)swallowing') { continue }   # hwreqchk and others: an error setup ignored on purpose
             $hit = [regex]::Match($l, $rx); if (-not $hit.Success) { continue }
             $key = $hit.Groups[1].Value.ToUpper() + '-' + $hit.Groups[2].Value.ToUpper()
             if ($skip -contains $hit.Groups[1].Value.ToUpper() -or $seen -contains $key) { continue }
@@ -1098,7 +1142,7 @@ function Show-WinCaseLine($Case) {
     # One line per case: id, kind, time, root code and the first probable cause
     $k = $Case; $r = $k.Root
     $t = ("$($k.End)" -replace 'T', ' ' -replace ':\d\dZ$', '')
-    $txt = ('  [{0}] {1,-7} {2,-16}  {3}  {4}' -f $k.Id, $k.Kind, $t, $(if ($r) { $r.Code + ' ' + $r.Name } else { '' }), $(if (@($k.Codes).Count -gt 1) { '(+' + (@($k.Codes).Count - 1) + ' related)' } else { '' }))
+    $txt = ('  [{0}] {1,-7} {2,-16}  {3}  {4}' -f $k.Id, $k.Kind, $t, $(if ($r) { $r.Code + ' ' + (Get-WinErrorInfo (("$($r.Code)" -split '-')[0]) $(if ("$($r.Code)" -match '-(0x[0-9A-F]+)$') { $Matches[1] } else { '' })).Plain } else { '' }), $(if (@($k.Codes).Count -gt 1) { '(+' + (@($k.Codes).Count - 1) + ' related)' } else { '' }))
     if ($k.Id -eq 1) { Bad $txt } else { Warn $txt }
     if (@($k.Causes).Count) { Mute ('       cause: ' + @($k.Causes)[0].Cause) }
 }
