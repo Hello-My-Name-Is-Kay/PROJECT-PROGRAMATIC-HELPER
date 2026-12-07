@@ -13,6 +13,8 @@ BeforeAll {
     $script:fbPath = Join-Path $script:repo 'VmMaintenance\Resources\Fallback\VmmFallback.ps1'
     $script:agentText = [IO.File]::ReadAllText($script:agentPath)
     $script:fbText = [IO.File]::ReadAllText($script:fbPath)
+    $script:scanPath = Join-Path $script:repo 'VmMaintenance\Resources\WinError\VmmWinErrorScan.ps1'
+    $script:scanText = [IO.File]::ReadAllText($script:scanPath)
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:agentPath, [ref]$null, [ref]$null)
     foreach ($n in 'Get-WinErrorInfo', 'Read-FileTail', 'Get-WinUpgradeError', 'ConvertTo-WinErrorLines', 'Protect-Text') {
         $fn = $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true) | Select-Object -First 1
@@ -50,6 +52,7 @@ Describe 'Error table (host side)' {
     It 'is the same text in the Extractor and the Fallback' {
         $cut = { param($t) $b = $t.IndexOf('# VMM-WINERROR-BEGIN'); $e = $t.IndexOf('# VMM-WINERROR-END'); $b | Should -BeGreaterThan 0; $e | Should -BeGreaterThan $b; $t.Substring($b, $e - $b) }
         (& $cut $script:fbText) | Should -BeExactly (& $cut $script:agentText)
+        (& $cut $script:scanText) | Should -BeExactly (& $cut $script:agentText)
     }
     It 'is outside the steps block, so a snapshot extractor keeps it' {
         $script:agentText.IndexOf('# VMM-WINERROR-END') | Should -BeLessThan $script:agentText.IndexOf('# VMM-STEPS-BEGIN')
@@ -248,5 +251,61 @@ Describe 'Laptop' {
         }
         $card | Should -Match 'WinErrorDays=90'
         $card | Should -Match 'SetupLogLines=0'
+    }
+}
+
+Describe 'Standalone host scan (VmmWinErrorScan.ps1)' {
+    BeforeAll {
+        $tok = $null; $errs = $null
+        $script:scanAst = [System.Management.Automation.Language.Parser]::ParseFile($script:scanPath, [ref]$tok, [ref]$errs)
+        $script:scanTokens = $tok
+        $script:scanErrs = $errs
+        $script:Ps = (Get-Process -Id $PID).Path
+    }
+    It 'parses, is ASCII only and has no PowerShell 3+ syntax' {
+        @($script:scanErrs).Count | Should -Be 0
+        $script:scanText | Should -Not -Match '[^\x00-\x7E]'
+        foreach ($bad in '\[pscustomobject\]', '\[ordered\]', '::new\(', '\$PSScriptRoot', 'ConvertTo-Json', '::TryParse\(') { $script:scanText | Should -Not -Match $bad }
+        @($script:scanTokens | Where-Object { $_.Text -match '^-(i|c)?(not)?in$' -or $_.Text -eq '-shl' -or $_.Text -eq '-shr' }).Count | Should -Be 0
+    }
+    It 'calls Get-CimInstance only where Get-WmiObject is missing (Get-HostLine)' {
+        foreach ($c in $script:scanAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Get-CimInstance' }, $true)) {
+            $p = $c.Parent; while ($p -and -not ($p -is [System.Management.Automation.Language.FunctionDefinitionAst])) { $p = $p.Parent }
+            $p.Name | Should -Be 'Get-HostLine'
+        }
+    }
+    It 'changes nothing on the host: no service, registry, reboot or network command' {
+        $script:scanText | Should -Not -Match '(?i)Set-ItemProperty|New-ItemProperty|Remove-Item|Stop-Service|Start-Service|Set-Service|Restart-Computer|Invoke-WebRequest|Net\.WebClient|Start-Process'
+    }
+    It 'refuses bad arguments with exit 2' {
+        & $script:Ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script:scanPath -Days 0 -NoColor | Out-Null
+        $LASTEXITCODE | Should -Be 2
+        & $script:Ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script:scanPath -OutDir 'D:\Reports' -NoColor | Out-Null
+        $LASTEXITCODE | Should -Be 2
+    }
+    It 'a real read-only scan ends with 0 (none) or 1 (codes found), never 3' {
+        & $script:Ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script:scanPath -NoFile -NoColor | Out-Null
+        @(0, 1) | Should -Contain $LASTEXITCODE
+    }
+    It 'writes a TXT and a CSV with code, meaning, phase, source, log line and fix' {
+        foreach ($fn in $script:scanAst.EndBlock.Statements) { if ($fn -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $fn.Name -in 'ConvertTo-ReportRows', 'Save-Report', 'Test-UnderTemp') { . ([scriptblock]::Create($fn.Extent.Text)) } }
+        $Days = 90; $ScanVersion = 'test'
+        $found = New-Object PSObject -Property @{ Errors = @(New-Object PSObject -Property @{ Code = '0xC1900101'; Extend = '0x4000D'; Source = 'setuperr.log ($WINDOWS.~BT\Sources\Panther)'; At = '2026-12-01T10:00:05Z'; Detail = 'Result = 0xC1900101 - 0x4000D' }); Notes = @(); Log = @() }
+        $h = New-Object PSObject -Property @{ Name = 'SCANTEST'; OS = 'Windows Server 2016'; Build = '14393' }
+        $dir = Join-Path ([IO.Path]::GetTempPath()) ('vmm-scan-' + [guid]::NewGuid().ToString('N'))
+        $rows = @(ConvertTo-ReportRows $found $h '2026-12-07 12:00:00')
+        $base = Save-Report $rows $found $h '2026-12-07 12:00:00' $dir
+        $txt = [IO.File]::ReadAllText($base + '.txt')
+        $txt | Should -Match '0xC1900101-0x4000D  MOSETUP_E_SETUP_PLATFORM'
+        $txt | Should -Match 'Phase:     OOBE boot'
+        $txt | Should -Match 'Found in:  setuperr\.log .* at 2026-12-01 10:00:05 UTC'
+        $txt | Should -Match 'Fix:       Second boot failed'
+        $csv = @(Import-Csv -LiteralPath ($base + '.csv'))
+        $csv.Count | Should -Be 1
+        $csv[0].Code | Should -Be '0xC1900101-0x4000D'
+        $csv[0].Operation | Should -Be 'Migrate data'
+        Test-UnderTemp 'C:\Temp\VmmWinError' | Should -BeTrue
+        Test-UnderTemp 'C:\Temp\..\Windows' | Should -BeFalse
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

@@ -1,4 +1,4 @@
-<!-- SUMMARY: VmMaintenance: Windows PowerShell fleet console (vmm) + remote host Extractor for pre-upgrade server maintenance; hosts as tickets with counters, workflow manager (DEFAULT + own workflows), guided RDP steps, known fixes, tickets for IT, host runbook; encrypted store, no stored credentials, environment-agnostic, GitHub updates/issues/PRs; 24-column server inventory; live log pane on every screen, encrypted day logs, next SQL/Windows step per host (vmm path); maintenance tools; TL;DR at the top. SECTIONS: TLDR:6-39 | Overview:40-58 | At a glance:59-75 | Quick start:76-99 | Adding machines external dat:100-122 | Media repository:123-151 | Server inventory:152-185 | Snapshot terminal first hand:186-201 | Hands-on staging over RDP RD:202-224 | Extractor the program on the:225-286 | Last fallback no vmm no lapt:287-298 | Console UI:299-345 | CLI:346-421 | GitHub integration:422-438 | OS policy:439-453 | SQL and Windows upgrade path:454-484 | Workflow per host:485-507 | Directory tree:508-542 | Where your data lives never:543-562 | Testing:563-576 | Errors:577-591 | Public repository and licenc:592-605 | Future your work AI model wi:606-616 -->
+<!-- SUMMARY: VmMaintenance: Windows PowerShell fleet console (vmm) + remote host Extractor for pre-upgrade server maintenance; hosts as tickets with counters, workflow manager (DEFAULT + own workflows), guided RDP steps, known fixes, tickets for IT, host runbook; encrypted store, no stored credentials, environment-agnostic, GitHub updates/issues/PRs; 24-column server inventory; live log pane on every screen, encrypted day logs, next SQL/Windows step per host (vmm path); maintenance tools; TL;DR at the top. SECTIONS: TLDR:6-39 | Overview:40-58 | At a glance:59-75 | Quick start:76-99 | Adding machines external dat:100-122 | Media repository:123-151 | Server inventory:152-185 | Snapshot terminal first hand:186-201 | Hands-on staging over RDP RD:202-224 | Extractor the program on the:225-286 | Last fallback no vmm no lapt:287-307 | Console UI:308-354 | CLI:355-430 | GitHub integration:431-447 | OS policy:448-462 | SQL and Windows upgrade path:463-493 | Workflow per host:494-516 | Directory tree:517-551 | Where your data lives never:552-571 | Testing:572-585 | Errors:586-600 | Public repository and licenc:601-614 | Future your work AI model wi:615-625 -->
 # VmMaintenance
 
 **Creator:** Kay (GitHub: Hello-My-Name-Is-Kay) &nbsp;|&nbsp; **Version:** 2.21.0 (alpha) &nbsp;|&nbsp; **This file:** 2026-12-07
@@ -295,6 +295,15 @@ commands, nothing changes) or **T** stage media. Media from a local folder only;
 `VMMF_<HOST>_...txt` (plain Key=Value, not encrypted) in `C:\Temp\VmmFallback`; exit codes 0-10.
 Everything it says and every rule it applies comes from the companion file (`-Check` validates it).
 Details: [docs/FALLBACK.md](docs/FALLBACK.md).
+
+**Windows upgrade error scan (one file, read-only, for failure reports):** copy
+`VmMaintenance\Resources\WinError\VmmWinErrorScan.ps1` to a host and run
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\VmmWinErrorScan.ps1` (as administrator to also read
+`$WINDOWS.~BT`). It lists every Windows error code of a failed upgrade, setup run or update in the last 90 days
+(`-Days`) with name, meaning, setup phase and operation, where and when it was found, the log line and the fix, and
+writes `VMMWINERR_<HOST>_<time>.txt` + `.csv` in `C:\Temp\VmmWinError` (`-OutDir` under `C:\Temp`, `-NoFile` for
+screen only, `-LogLines 20` adds error lines per log). Exit 0 none found, 1 codes found, 2 bad arguments, 3 scan
+failed. Safe in business hours: it changes nothing. Same error table as the Extractor and the Fallback.
 
 ## Console UI
 
