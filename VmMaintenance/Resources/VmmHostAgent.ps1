@@ -921,6 +921,7 @@ function Get-WinDriverCheck([string]$Inf, [string[]]$Devices) {
     # there, which devices use it and are they present or hidden, what setupapi.dev.log says about it.
     # Returns Title, Facts (plain lines), Cause, Steps, Severity (Bad = broken, Warn = suspect).
     $win = $env:SystemRoot; if (-not $win) { $win = 'C:\Windows' }
+    $reg = $Script:WinSysReg; if (-not $reg) { $reg = 'HKLM:\SYSTEM' }   # the tests point it elsewhere
     $facts = @(); $inf = $Inf.ToLower(); $isOem = $inf -match '^oem\d+\.inf$'
     $infPath = Join-Path (Join-Path $win 'INF') $inf
     $exists = Test-Path -LiteralPath $infPath
@@ -929,7 +930,7 @@ function Get-WinDriverCheck([string]$Inf, [string[]]$Devices) {
     # The DriverStore name (Windows 8 / 2012 and later): HKLM\SYSTEM\DriverDatabase\DriverInfFiles\oemN.inf
     $store = ''; $storeOk = $null
     try {
-        $k = Get-Item -LiteralPath ('HKLM:\SYSTEM\DriverDatabase\DriverInfFiles\' + $inf) -ErrorAction Stop
+        $k = Get-Item -LiteralPath ($reg + '\DriverDatabase\DriverInfFiles\' + $inf) -ErrorAction Stop
         $dv = @($k.GetValue('')); if ($dv.Count) { $store = "$($dv[$dv.Count - 1])" }
     } catch { }
     if ($store) { $storeOk = Test-Path -LiteralPath (Join-Path (Join-Path (Join-Path (Join-Path $win 'System32') 'DriverStore') 'FileRepository') $store) }
@@ -950,7 +951,7 @@ function Get-WinDriverCheck([string]$Inf, [string[]]$Devices) {
             $name = "$($pe.Name)"; $cm = 0; try { $cm = [int]$pe.ConfigManagerErrorCode } catch { }
             if ($cm -ne 0) { $state = 'present, ' + (Get-WinDevProblem $cm); $problem++ } else { $state = 'present and working' }
         } else {
-            $rk = $null; try { $rk = Get-ItemProperty -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Enum\' + $id) -ErrorAction Stop } catch { }
+            $rk = $null; try { $rk = Get-ItemProperty -LiteralPath ($reg + '\CurrentControlSet\Enum\' + $id) -ErrorAction Stop } catch { }
             if ($rk) { $name = ("$($rk.FriendlyName)", "$($rk.DeviceDesc)" | Where-Object { $_ } | Select-Object -First 1); $state = 'not connected (hidden device that Windows still remembers)'; $phantom++ }
             else { $state = 'not found on this host' }
         }

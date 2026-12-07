@@ -193,6 +193,7 @@ Describe 'Error table (host side)' {
         try {
             $win = Join-Path $TestDrive 'Windows'; New-Item -ItemType Directory -Path (Join-Path $win 'INF') -Force | Out-Null
             $env:SystemRoot = $win
+            $Script:WinSysReg = 'HKLM:\SOFTWARE\VmmTestNoSuchKey'   # never the runner's own driver database
             Set-Content -LiteralPath (Join-Path (Join-Path $win 'INF') 'setupapi.dev.log') -Value @('>>>  [Device Install - ROOT\SYSTEM\0001]', '>>>  Section start 2026/11/30 10:00:00.123', '     dvi: oem9.inf', '!!!  dvi: Driver package not found', '<<<  Section end', '<<<  [Exit status: FAILURE(0xe0000203)]')
             function Get-Wmi([string]$Class, [string]$Filter) { if ($Class -eq 'Win32_PnPSignedDriver') { New-Object PSObject -Property @{ DeviceID = 'ROOT\SYSTEM\0001'; DriverProviderName = 'Contoso'; DriverVersion = '1.2.3'; DeviceClass = 'SYSTEM' } } }
             $line = "Error      [0x0808fe] MIG    Plugin {plugin-id}: Unable to determine inbox status of driver 'oem9.---' for 'ROOT\SYSTEM\0001'. Error = 0x00000002"
@@ -226,7 +227,7 @@ Describe 'Error table (host side)' {
             $card | Should -Match 'Checked on this host \(read-only\)'
             $card | Should -Match 'Setup step: Collecting the drivers, data and settings to carry over, in the old Windows, before the first restart'
             $card | Should -Not -Match 'Downlevel'
-        } finally { $env:SystemRoot = $saved; $Script:WinDeepCache = @{} }
+        } finally { $env:SystemRoot = $saved; $Script:WinDeepCache = @{}; $Script:WinSysReg = $null }
     }
     It 'checks a file named by setup: missing, and who owns it' {
         $f = Get-WinFileCheck (Join-Path $TestDrive 'nope.sys')
