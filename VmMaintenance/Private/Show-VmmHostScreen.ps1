@@ -74,7 +74,7 @@ function Show-VmmHostScreen {
             'I'     { Show-VmmInventoryScreen -HostName $HostName }
             'N'     { [void](Invoke-VmmTuiAction -Title "Upgrade path - $HostName" -Action { Get-VmmUpgradePath -HostName $HostName }) }
             'A'     { [void](Invoke-VmmTuiAction -Title "Agent health - $HostName" -Action { Get-VmmAgentHealth -HostName $HostName }) }
-            'E'     { [void](Invoke-VmmTuiAction -Title "Windows errors - $HostName" -Action { Get-VmmWindowsError -HostName $HostName -Log }) }
+            'E'     { [void](Invoke-VmmTuiAction -Title "Windows errors - $HostName" -Action { Get-VmmWindowsError -HostName $HostName -Log; Get-VmmWindowsError -HostName $HostName -Interactive }) }
         }
     }
 }

@@ -1,5 +1,29 @@
-<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.21.1 - 2026-12-07:4-25 | 2.21.0 - 2026-12-07:26-66 | 2.20.0 - 2026-11-18:67-92 | 2.19.0 - 2026-11-18:93-156 | 2.18.1 - 2026-11-18:157-172 | 2.18.0 - 2026-11-18:173-193 | 2.17.1 - 2026-11-17:194-224 | 2.17.0 - 2026-11-16:225-255 | 2.16.0 - 2026-11-16:256-283 | 2.15.2 - 2026-11-16:284-298 | 2.15.1 - 2026-11-16:299-319 | 2.15.0 - 2026-11-16:320-377 | 2.14.0 - 2026-11-15:378-398 | 2.13.0 - 2026-11-15:399-428 | 2.12.0 - 2026-11-14:429-451 | 2.11.0 - 2026-11-14:452-470 | 2.10.0 - 2026-11-14:471-489 | 2.9.0 - 2026-11-14:490-502 | 2.8.0 - 2026-11-14:503-516 | 2.7.0 - 2026-11-14:517-534 | 2.6.0 - 2026-11-14:535-542 | 2.5.0 - 2026-11-14:543-555 | 2.4.0 - 2026-11-14:556-566 | 2.3.0 - 2026-11-14:567-581 | 2.2.1 - 2026-11-14:582-588 | 2.2.0 - 2026-11-14:589-596 | 2.1.0 - 2026-11-14:597-614 | 2.0.0 - 2026-11-14:615-620 | 1.0.0 - 2026-11-14:621-626 -->
+<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.22.0 - 2026-12-07:4-27 | 2.21.1 - 2026-12-07:28-49 | 2.21.0 - 2026-12-07:50-90 | 2.20.0 - 2026-11-18:91-116 | 2.19.0 - 2026-11-18:117-180 | 2.18.1 - 2026-11-18:181-196 | 2.18.0 - 2026-11-18:197-217 | 2.17.1 - 2026-11-17:218-248 | 2.17.0 - 2026-11-16:249-279 | 2.16.0 - 2026-11-16:280-307 | 2.15.2 - 2026-11-16:308-322 | 2.15.1 - 2026-11-16:323-343 | 2.15.0 - 2026-11-16:344-401 | 2.14.0 - 2026-11-15:402-422 | 2.13.0 - 2026-11-15:423-452 | 2.12.0 - 2026-11-14:453-475 | 2.11.0 - 2026-11-14:476-494 | 2.10.0 - 2026-11-14:495-513 | 2.9.0 - 2026-11-14:514-526 | 2.8.0 - 2026-11-14:527-540 | 2.7.0 - 2026-11-14:541-558 | 2.6.0 - 2026-11-14:559-566 | 2.5.0 - 2026-11-14:567-579 | 2.4.0 - 2026-11-14:580-590 | 2.3.0 - 2026-11-14:591-605 | 2.2.1 - 2026-11-14:606-612 | 2.2.0 - 2026-11-14:613-620 | 2.1.0 - 2026-11-14:621-638 | 2.0.0 - 2026-11-14:639-644 | 1.0.0 - 2026-11-14:645-650 -->
 # Changelog
+
+## 2.22.0 - 2026-12-07
+
+Every failed Windows upgrade (or update) is a **case** with its own human-readable report. Still **alpha**. Copy
+the new `VmmWinErrorScan.ps1`, rebuild the Extractor with `vmm extractor`, copy the new `VmmFallback.ps1` + `.psd1`.
+
+- **Cases:** codes of one attempt (less than 6 h apart) are one case, numbered 1 = newest; setup and Windows Update /
+  servicing codes are separate cases. Each case has a root code (the probable cause), the codes that followed from
+  it, a timeline of log lines and the probable causes ranked.
+- **Research built in** (`Get-WinCaseKb`, offline): about 20 causes compiled from Microsoft Learn (Windows upgrade
+  resolution procedures, upgrade error codes, log files, Windows Update fixes): broken user profile, second-boot
+  migration, display driver, device driver timeout, SafeOS image apply / driver / encryption, recovery environment,
+  filter drivers, pre-OOBE, named .sys drivers, disk space, compatibility blocks, pending cleanup, access denied,
+  file in use, several system partitions, CBS installers, component store, .NET/WinRE, WSUS, and the consequence
+  codes. Each with research notes, numbered fix steps and a link.
+- **Scan report per case, for a person:** a TL;DR (when, what failed, why, 3 fix steps, the code) and then every
+  finding of that case. The newest failed upgrade's report goes to the Windows clipboard (clip.exe, PS 2.0 safe;
+  `-NoClipboard`). At a console a case menu opens any other case's report and copies it (`-NoInteractive` to skip).
+  Files: `_case<N>.txt` per case, `.csv` (adds `Case`), `_cases.csv` (one row per case).
+- **Look back 5 days by default** (scan `-Days`, `WinError.Days`, Fallback `WinErrorDays`), was 90.
+- **Host and laptop:** Extractor / Fallback send `WinErrorCase=` lines and list the cases on screen; the laptop
+  imports them (`check.WinErrorCases`), `vmm winerror` lists them, `vmm winerror -HostName <h> -Case <n>` shows
+  the case card, `-Interactive` (and `E` on the host screen) opens cards by number.
+- **Tests:** case grouping, research table, per-case reports and CSVs, OK report, case menu, laptop import and card.
 
 ## 2.21.1 - 2026-12-07
 
@@ -622,4 +646,4 @@ Release preparation. Still **alpha**: the label is dropped only on Kay's go (see
 
 - Original ten scripts refactored into the VmMaintenance module, all environment values moved to local config.
 
-_Last updated: 2026-12-07 12:51 UTC_
+_Last updated: 2026-12-07 13:14 UTC_
