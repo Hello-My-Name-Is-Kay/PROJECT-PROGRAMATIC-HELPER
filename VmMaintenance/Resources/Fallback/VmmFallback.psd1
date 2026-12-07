@@ -27,6 +27,11 @@
         MinFreeGBOsUpgrade    = 32
         SqlBackupMaxAgeHours  = 26                       # a full backup older than this blocks SQL changes
         EventLogHours         = 72                       # window for the error count in System/Application
+        # Windows error codes of a failed upgrade/setup/update (0xC1900101-0x4000D, 0x800F0922...) are ALWAYS read,
+        # with phase, source and the log line. The bulky logs themselves are optional (off by default):
+        WinErrorDays          = 90                       # how far back to look for those codes
+        SetupLogLines         = 0                        # error lines per setup/CBS log added to the result (0 = off, max 200)
+        CopySetupLogs         = $false                   # $true = copy Panther/Rollback/CBS logs to <WorkDir>\SetupLogs_<time> (same as -SetupLogs)
         DiskTiersGB           = @(64, 128, 256, 512, 1024)
     }
 

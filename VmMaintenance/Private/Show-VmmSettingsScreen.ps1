@@ -53,6 +53,8 @@ function Show-VmmSettingsScreen {
         @('Vpn.RequireForHostWork', 'Stop checks/staging when the VPN is down')
         @('Features.HostAgent', 'Extractor export (X on a host)')
         @('Extractor.AllowSteps', 'false = snapshot only (read-only). true = per-host extractor can run steps')
+        @('WinError.Days', 'Days back to look for Windows error codes (failed upgrade, setup, update)')
+        @('WinError.SetupLogLines', '0 = off. > 0: the Extractor adds that many error lines per setup/CBS log')
         @('Fleet.WindowsLicence', 'Read the Windows licence state (wakes the Software Protection service briefly)')
         @('Features.Ai', 'Optional AI assistant (off by default)')
         @('Ai.Provider', 'Local (Foundry Local/Ollama) | AzureOpenAI (work account)')

@@ -63,6 +63,7 @@ function Invoke-VmmCli {
         'inbox'    = @{ F = 'Import-VmmResultInbox';      D = 'import all VMM_*.vmm result files from Desktop/Downloads [-Path dir]' }
         'extractor' = @{ F = 'Export-VmmHostAgent';       D = 'build the extractor     -Generic (any host) | -HostName x (with its plan)' }
         'stage'    = @{ F = 'Test-VmmStagingSource';      D = 'staging gate check (share + hashes)' }
+        'winerror' = @{ F = 'Get-VmmWindowsError';        D = 'Windows error codes per host (upgrade, setup, update): meaning, phase, source, fix [-HostName a,b] [-Log] | -Code 0xC1900101[-0x4000D]' }
         'agents'   = @{ F = 'Get-VmmAgentHealth';         D = 'agent health + version per host (Qualys, CrowdStrike, Zabbix, Ivanti, Lansweeper) [-HostName a,b] [-Problems]' }
         'inventory' = @{ F = 'Get-VmmInventory';          D = 'server inventory (24 columns) [-HostName x] [-Missing] [-Export]' }
         'inventory-set' = @{ F = 'Set-VmmInventoryValue'; D = 'set a column by hand   -HostName x[,y] -Field "Server Owner" -Value ".." | -Clear' }
@@ -107,7 +108,7 @@ function Invoke-VmmCli {
     $fn = $map[$Command].F
     # One vmm at a time: every command that can change something takes the lock first, so a second window
     # stops here instead of overwriting the first one's work. Read-only commands run beside a busy vmm.
-    $readOnly = 'log', 'status', 'tickets', 'workflows', 'plan', 'time', 'progress', 'vpn', 'guide', 'agents', 'media', 'github', 'policy', 'inventory', 'config', 'stage', 'rdp', 'path'
+    $readOnly = 'log', 'status', 'tickets', 'workflows', 'plan', 'time', 'progress', 'vpn', 'guide', 'agents', 'media', 'github', 'policy', 'inventory', 'config', 'stage', 'rdp', 'path', 'winerror'
     $locked = $false
     if ($Command -notin $readOnly) { $locked = Enter-VmmInstanceLock -Owner "vmm $Command" }
     if ($Command -eq 'ui') { try { & $fn @p } finally { if ($locked) { Exit-VmmInstanceLock } }; return }

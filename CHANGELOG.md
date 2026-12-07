@@ -1,5 +1,40 @@
-<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.20.0 - 2026-11-18:4-29 | 2.19.0 - 2026-11-18:30-93 | 2.18.1 - 2026-11-18:94-109 | 2.18.0 - 2026-11-18:110-130 | 2.17.1 - 2026-11-17:131-161 | 2.17.0 - 2026-11-16:162-192 | 2.16.0 - 2026-11-16:193-220 | 2.15.2 - 2026-11-16:221-235 | 2.15.1 - 2026-11-16:236-256 | 2.15.0 - 2026-11-16:257-314 | 2.14.0 - 2026-11-15:315-335 | 2.13.0 - 2026-11-15:336-365 | 2.12.0 - 2026-11-14:366-388 | 2.11.0 - 2026-11-14:389-407 | 2.10.0 - 2026-11-14:408-426 | 2.9.0 - 2026-11-14:427-439 | 2.8.0 - 2026-11-14:440-453 | 2.7.0 - 2026-11-14:454-471 | 2.6.0 - 2026-11-14:472-479 | 2.5.0 - 2026-11-14:480-492 | 2.4.0 - 2026-11-14:493-503 | 2.3.0 - 2026-11-14:504-518 | 2.2.1 - 2026-11-14:519-525 | 2.2.0 - 2026-11-14:526-533 | 2.1.0 - 2026-11-14:534-551 | 2.0.0 - 2026-11-14:552-557 | 1.0.0 - 2026-11-14:558-562 -->
+<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.21.0 - 2026-12-07:4-38 | 2.20.0 - 2026-11-18:39-64 | 2.19.0 - 2026-11-18:65-128 | 2.18.1 - 2026-11-18:129-144 | 2.18.0 - 2026-11-18:145-165 | 2.17.1 - 2026-11-17:166-196 | 2.17.0 - 2026-11-16:197-227 | 2.16.0 - 2026-11-16:228-255 | 2.15.2 - 2026-11-16:256-270 | 2.15.1 - 2026-11-16:271-291 | 2.15.0 - 2026-11-16:292-349 | 2.14.0 - 2026-11-15:350-370 | 2.13.0 - 2026-11-15:371-400 | 2.12.0 - 2026-11-14:401-423 | 2.11.0 - 2026-11-14:424-442 | 2.10.0 - 2026-11-14:443-461 | 2.9.0 - 2026-11-14:462-474 | 2.8.0 - 2026-11-14:475-488 | 2.7.0 - 2026-11-14:489-506 | 2.6.0 - 2026-11-14:507-514 | 2.5.0 - 2026-11-14:515-527 | 2.4.0 - 2026-11-14:528-538 | 2.3.0 - 2026-11-14:539-553 | 2.2.1 - 2026-11-14:554-560 | 2.2.0 - 2026-11-14:561-568 | 2.1.0 - 2026-11-14:569-586 | 2.0.0 - 2026-11-14:587-592 | 1.0.0 - 2026-11-14:593-598 -->
 # Changelog
+
+## 2.21.0 - 2026-12-07
+
+The Windows error code of a failed upgrade, setup run or update is always captured, with its details; the bulky
+setup logs are optional. Still **alpha**. Rebuild the Extractor with `vmm extractor` and copy the new
+`VmmFallback.ps1` + `.psd1` to hosts that use it.
+
+- **Always read (Extractor, Fallback, terminal check):** the code (`0xC1900101-0x4000D`, `0x800F0922`,
+  `0xC1900208`...) with name (`MOSETUP_E_SETUP_PLATFORM`, `CBS_E_INSTALLERS_FAILED`), meaning, setup phase and
+  operation (from the extend code: `OOBE boot`, `Migrate data`), where it was found, the time, the log line and the
+  fix. Sources: Application event 1001 `WinSetupDiag02` (P4 result, P5 code, P6 extend), Windows Update System
+  event 20 (with the update title), Setup event log errors, the error lines of `setuperr.log` (Panther, Rollback,
+  Windows\Panther, NewOs), `setupact.log` and `CBS.log`, and SetupDiag results in the registry. Newest first, one
+  per code (other places named as "also ..."), at most 10, last 90 days (`WinError.Days`). The terminal check reads
+  the two event summaries over WMI (no file access).
+- **Logs optional, off by default:** only lines that name a code are read, from the end of each log (256-512 KB),
+  never the whole file, and nothing is copied. `WinError.SetupLogLines` (0) makes the Extractor add that many error
+  lines per log (`WinErrorLog=`, `vmm winerror -Log`). Fallback: `SetupLogLines` (0), `CopySetupLogs` (`$false`),
+  and `-SetupLogs` (copies setuperr/setupact/CompatData/CBS.log into `<WorkDir>\SetupLogs_<time>` and adds 20 lines
+  per log). A setup folder that needs administrator rights is a `WinErrorNote=`, not a failed read.
+- **One table:** `Get-WinErrorInfo` (MOSETUP setup codes, CBS servicing, Windows Update, common Win32 codes, the
+  documented `0xC1900101-0x2000C/0x20017/0x30018/0x3000D/0x4000D/0x40017/0x4001E` combinations, phase and operation
+  names) is the same text in the Extractor and the Fallback (`VMM-WINERROR-BEGIN/END`, a test checks it); the laptop
+  loads it from the Extractor. Unknown `0x8007xxxx` codes get the Win32 text from Windows.
+- **Laptop:** `WinError=` lines imported (validated, capped, decoded); host health Warn; host screen status line and
+  `E` (detail); `vmm winerror` (all hosts, `-HostName`, `-Log`, `-Code 0x...` for one code); daily report column
+  `WindowsError`; one WARN line per code in the day log and in `logs\errors.log`; failure tickets get a
+  "Windows error" section (code, phase, where found, log line, suggested fix) and use it as likely cause and
+  requested action; `Get-VmmErrorHint` knows the codes, so every error message with one is explained.
+- **Fallback:** a failed OS upgrade or compatibility scan names the code behind the exit code
+  (`exit code -1047526904 (0xC1900208) MOSETUP_E_COMPAT_INSTALLREQ_BLOCK: ...`), reads the codes at once, shows
+  them and logs them; the snapshot shows and saves them. Companion file checks the three new settings.
+- **Tests:** `tests/WinError.Tests.ps1` (table same in both scripts, decoding, mocked event logs and sample setup
+  logs, Fallback settings and exit codes, import, health, `vmm winerror`, error hint, ticket, daily report column,
+  extractor card).
 
 ## 2.20.0 - 2026-11-18
 

@@ -52,7 +52,20 @@ function New-VmmFailureTicket {
     $target = if ($IncludeTarget -and $rec) { $rec.Name } elseif ($HostName) { '<HOST> (name given when the ticket is sent)' } else { 'the technician laptop / Azure subscription (see error)' }
     $req = Get-VmmAccessRequirement -Message $Message -Target $(if ($IncludeTarget -and $rec) { $rec.Name } else { '<HOST>' })
     $hint = Get-VmmErrorHint -Message $Message
-    $kind = if ($req) { $req.Kind } elseif ($Message -match '(?i)vpn') { 'VPN' } elseif ($Message -match '(?i)rdp|remote desktop|mstsc') { 'Remote desktop' } elseif ($hint) { 'Error' } else { 'Unknown error' }
+    # Windows error codes: the ones in the error text, then the host's last ones (failed upgrade, setup, update)
+    $win = @()
+    foreach ($m in [regex]::Matches("$Message", '(?i)\b0x([0-9A-F]{8})\b(?:\s*-\s*0x([0-9A-F]{1,5})\b)?')) {
+        $we = ConvertTo-VmmWinError -Code ('0x' + $m.Groups[1].Value) -Extend $(if ($m.Groups[2].Success) { '0x' + $m.Groups[2].Value }) -Source 'error text' -At '' -Detail ''
+        if ($we -and $we.Name -and @($win | Where-Object Full -eq $we.Full).Count -eq 0) { $win += $we }
+    }
+    if ($rec -and $rec.Check -and $rec.Check.PSObject.Properties['WinErrors']) { foreach ($we in @($rec.Check.WinErrors | Where-Object { $_ } | Select-Object -First 3)) { if (@($win | Where-Object Full -eq $we.Full).Count -eq 0) { $win += $we } } }
+    $winText = (@($win | ForEach-Object {
+        "  $($_.Full) $($_.Name) ($($_.Family)): $($_.Text)" + $(if ($_.Phase) { "`r`n    Phase: $($_.Phase); operation: $($_.Operation)" } else { '' }) +
+        $(if ($_.Source -and $_.Source -ne 'error text') { "`r`n    Found: $(& $clean $_.Source)$(if ($_.At) { " at $($_.At)" })" + $(if ($_.Detail) { "`r`n    Log line: $(& $clean $_.Detail)" } else { '' }) } else { '' }) +
+        "`r`n    Suggested fix: $($_.Hint)" }) -join "`r`n")
+    # No other rule matched: the newest Windows error explains the failure
+    if (-not $req -and $win) { $hint = [pscustomobject]@{ Cause = "$($win[0].Full) $($win[0].Name): $($win[0].Text)$(if ($win[0].Phase) { " Phase: $($win[0].Phase), operation: $($win[0].Operation)." })"; Fix = $win[0].Hint } }
+    $kind = if ($req) { $req.Kind } elseif ($win) { 'Windows error fix' } elseif ($Message -match '(?i)vpn') { 'VPN' } elseif ($Message -match '(?i)rdp|remote desktop|mstsc') { 'Remote desktop' } elseif ($hint) { 'Error' } else { 'Unknown error' }
     $scope = ''
     if ($kind -like 'Azure*') {
         $scope = if ($IncludeTarget -and $rec -and $rec.Azure -and $rec.Azure.ResourceGroup) { "resource group $($rec.Azure.ResourceGroup) (subscription of the VM)" } else { "the resource group that holds the VM (name given when the ticket is sent)" }
@@ -90,7 +103,7 @@ What was attempted
 
 Exact error
   $msg$(if ($ErrorId) { "`r`n  Error id: $ErrorId" })
-
+$(if ($winText) { "`r`nWindows error`r`n$winText`r`n" })
 Likely cause
   $(if ($hint) { $hint.Cause } else { 'Not identified automatically.' })
 

@@ -69,6 +69,9 @@ function Export-VmmHostAgent {
     $lines.Add('TargetOs=' + (Get-VmmSetting 'Policy.TargetOs' -Default '*Server 2019*'))
     $lines.Add('PublicKey=' + $pub)
     $lines.Add('Licence=' + [bool](Get-VmmSetting 'Fleet.WindowsLicence' -Default $true))
+    # Windows error codes are always read; SetupLogLines > 0 adds error lines from the setup/CBS logs (off by default)
+    $lines.Add('WinErrorDays=' + [int](Get-VmmSetting 'WinError.Days' -Default 90))
+    $lines.Add('SetupLogLines=' + [int](Get-VmmSetting 'WinError.SetupLogLines' -Default 0))
     # Snapshot only unless steps were switched on, and then only for a per-host extractor
     $withSteps = (-not $Generic) -and [bool](Get-VmmSetting 'Extractor.AllowSteps' -Default $false)
     $lines.Add('Mode=' + $(if ($withSteps) { 'Steps' } else { 'Snapshot' }))

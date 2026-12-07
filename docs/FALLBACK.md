@@ -1,4 +1,4 @@
-<!-- SUMMARY: VmmFallback.ps1, the standalone last fallback on a host (no vmm, no laptop key, no network): files, how to run, steps with run/guidance-only/stage, rules, exit codes, result file, companion .psd1, tests. SECTIONS: Run it:17-38 | Steps:39-65 | Rules same as vmm:66-81 | Exit codes:82-99 | Result file:100-110 | Companion file:111-122 | Tests:123-130 -->
+<!-- SUMMARY: VmmFallback.ps1, the standalone last fallback on a host (no vmm, no laptop key, no network): files, how to run, steps with run/guidance-only/stage, rules, exit codes, result file, companion .psd1, tests. SECTIONS: Run it:17-39 | Steps:40-66 | Rules same as vmm:67-82 | Exit codes:83-100 | Result file:101-118 | Companion file:119-133 | Tests:134-142 -->
 # Last fallback: VmmFallback.ps1 on a host
 
 `VmmFallback.ps1` is the **last fallback**. Use it on a host when nothing else works: vmm cannot reach the host, and
@@ -34,6 +34,7 @@ some reads fail and every change is refused (exit 10).
 | `-Instance <name>` | SQL instance for SqlPatch / SqlUpgrade (`MSSQLSERVER` = default instance) |
 | `-DataFile`, `-WorkDir`, `-MediaDir` | Companion file, work folder (must be under `C:\Temp`), media folder |
 | `-Order "<reason>"` | Allows patching a client OS (Windows 10/11); at least 10 characters, logged. Never allows an OS upgrade of a client |
+| `-SetupLogs` | Also keep the bulky setup logs for this run: copies setuperr/setupact (Panther, Rollback), CompatData*.xml and CBS.log into `<WorkDir>\SetupLogs_<time>` and adds 20 error lines per log to the result. Off by default |
 | `-NoColor`, `-Help` | Plain output; usage |
 
 ## Steps
@@ -105,6 +106,13 @@ The keys the Extractor also writes are the same (`Name`, `OS`, `Build`, `Platfor
 `SqlInstance`, `SqlStaleBackup` (`<instance>|db<n>|<age>`: database names stay on screen, out of the file), `Disk`,
 `Patch`, `Feature`, `Software`, `Policy.*`.
 
+**Windows errors (always):** `WinError=<code>|<extend>|<source>|<time UTC>|<log line>` for each code of a failed
+upgrade, setup run or update in the last `WinErrorDays` (90) days, newest first, at most 10; `WinErrorNote=` for a
+place that could not be read (the `$WINDOWS.~BT` folder without administrator rights). The screen shows each code
+with its name, meaning, phase, operation, where it was found and the fix. A failed OS upgrade or compatibility
+scan reads them again at once and logs them (`WinError` lines in the log). The logs are not copied unless
+`-SetupLogs` or `CopySetupLogs = $true`; `SetupLogLines` (0) adds that many error lines per log as `WinErrorLog=`.
+
 The file is **not encrypted** (there is no laptop key on the host). Keep it on the host or carry it only to the
 vmm laptop.
 
@@ -117,6 +125,9 @@ run `-Check`. Sections: `Settings`, `OsPath` (first match wins: keep R2 lines ab
 {Instance} {SqlMedia} {OsMedia} {MinFreeGB} {FreeGB}`. Every step must keep at least one Manual line, so
 guidance only is always possible.
 
+Windows error settings: `WinErrorDays` (90), `SetupLogLines` (0 = off, max 200), `CopySetupLogs` (`$false`).
+The error table is the same text as in the Extractor (between `VMM-WINERROR-BEGIN` and `-END`; a test checks it).
+
 Sources for the shipped data (checked 2026-11-16): Microsoft Learn "Plan your Windows Server upgrade path" and
 "SQL Server in Windows operating system". Check them again before a new hop.
 
@@ -127,4 +138,4 @@ matrix, the SQL rules, image index choice, native exit codes, the change gate (5
 sanitizing, PowerShell 2.0 syntax, a single `exit`, no reboot command, ASCII only, and process exit codes
 (on Windows also a real read-only snapshot, guidance-only steps and the lock).
 
-_Last updated: 2026-11-17 17:20 UTC_
+_Last updated: 2026-12-07 12:00 UTC_

@@ -18,6 +18,7 @@ $r = [ordered]@{
     Reachable = 'No'; Route = 'None'; Tried = ''; OS = $null; Lang = $null; Version = $null; Build = $null; SP = $null; LastBoot = $null
     Manufacturer = $null; Model = $null; Platform = $null; CTotalGB = $null; CFreeGB = $null
     PendingReboot = $null; Sql = ''; SqlLang = ''; Software = ''; Inv = $null; Agents = $null; AgentSummary = ''; Error = $null
+    WinErrors = @()
 }
 # Live log: each step goes to the laptop's log as it happens (Invoke-VmmParallel drains the queue)
 $say = { param($m) if ($A.Trace) { $A.Trace.Enqueue("${Name}: $m") } }
@@ -142,6 +143,48 @@ try {
     $pfr = & $reg 'GetMultiStringValue' @{ hDefKey = $hk; sSubKeyName = 'SYSTEM\CurrentControlSet\Control\Session Manager'; sValueName = 'PendingFileRenameOperations' }
     if ($pfr.ReturnValue -eq 0 -and $pfr.sValue) { $pend = $true }
     $r.PendingReboot = if ($pend) { 'Yes' } else { 'No' }
+
+    # Windows error codes of a failed upgrade, setup or update: the event summaries only (the setup logs are never
+    # read from here; the Extractor adds their error lines). Application 1001 WinSetupDiag: P4 result, P5 code,
+    # P6 extend code. System 20 (Windows Update): the code and the update title.
+    if ([int]$A.WinErrorDays -gt 0) {
+        & $say 'Windows error codes (upgrade summary event, Windows Update failures)'
+        $since = (Get-Date).ToUniversalTime().AddDays(-[int]$A.WinErrorDays).ToString('yyyyMMddHHmmss') + '.000000+000'
+        $rx = '(?i)\b0x([0-9A-F]{8})\b(?:\s*-\s*0x([0-9A-F]{1,5})\b)?'
+        $toAt = { param($t) try { ([datetime]$t).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } catch { '' } }
+        $we = @()
+        try {
+            $ev = @(Get-CimInstance -CimSession $s -ClassName Win32_NTLogEvent -Filter "Logfile='Application' AND EventCode=1001 AND TimeWritten>='$since'" -OperationTimeoutSec 60 -ErrorAction Stop)
+            foreach ($e in $ev) {
+                $m = "$($e.Message)"; if ($m -notmatch 'WinSetupDiag') { continue }
+                $pv = @{}
+                foreach ($mm in [regex]::Matches($m, '(?m)^[ \t]*P(\d{1,2}):[ \t]*(\S*)')) { $pv[[int]$mm.Groups[1].Value] = $mm.Groups[2].Value }
+                if (-not $pv.ContainsKey(5)) {
+                    $is = @($e.InsertionStrings | ForEach-Object { "$_" }); $i = -1
+                    for ($j = 0; $j -lt $is.Count; $j++) { if ($is[$j] -like 'WinSetupDiag*') { $i = $j; break } }
+                    if ($i -ge 0) { for ($n = 1; $n -le 10; $n++) { if ($i + 2 + $n -lt $is.Count) { $pv[$n] = $is[$i + 2 + $n] } } }
+                }
+                if ("$($pv[4])" -eq '0' -or "$($pv[5])" -notmatch '(?i)^0x[0-9A-F]{1,8}$') { continue }
+                $res = @{ '1' = 'Failure'; '2' = 'Cancel'; '3' = 'Blocked' }["$($pv[4])"]; if (-not $res) { $res = "result $($pv[4])" }
+                $code = '0x' + ("$($pv[5])" -replace '(?i)^0x', '').ToUpper().PadLeft(8, '0')
+                $ext = if ("$($pv[6])" -match '(?i)^0x([0-9A-F]{1,5})$') { '0x' + $Matches[1].ToUpper().TrimStart('0') } else { '' }
+                $we += [pscustomobject]@{ Code = $code; Extend = $ext; Source = 'Upgrade summary (Application event 1001 WinSetupDiag)'; At = (& $toAt $e.TimeGenerated)
+                                          Detail = "Setup $res$(if ("$($pv[2])" -eq '5') { ', rollback' }), build $($pv[7]) to $($pv[9])" }
+            }
+        } catch { & $say "upgrade summary events not read: $($_.Exception.Message)" }
+        try {
+            $ev = @(Get-CimInstance -CimSession $s -ClassName Win32_NTLogEvent -Filter "Logfile='System' AND EventCode=20 AND SourceName='Microsoft-Windows-WindowsUpdateClient' AND TimeWritten>='$since'" -OperationTimeoutSec 60 -ErrorAction Stop)
+            foreach ($e in ($ev | Sort-Object TimeGenerated -Descending | Select-Object -First 30)) {
+                $hit = [regex]::Match("$($e.Message)", $rx)
+                $is = @($e.InsertionStrings | ForEach-Object { "$_" })
+                $code = if ($hit.Success) { '0x' + $hit.Groups[1].Value.ToUpper() } elseif ($is.Count -and $is[0] -match '(?i)^(?:0x)?([0-9A-F]{8})$') { '0x' + $Matches[1].ToUpper() } else { '' }
+                if ($code) { $we += [pscustomobject]@{ Code = $code; Extend = ''; Source = 'Windows Update (System event 20)'; At = (& $toAt $e.TimeGenerated); Detail = "Install failed: $(if ($is.Count -gt 1) { $is[1] })" } }
+            }
+        } catch { & $say "Windows Update events not read: $($_.Exception.Message)" }
+        # One per code (the newest), newest first, at most 10
+        $r.WinErrors = @($we | Sort-Object At -Descending | Group-Object Code, Extend | ForEach-Object { $_.Group[0] } | Sort-Object At -Descending | Select-Object -First 10)
+        if ($r.WinErrors.Count) { & $say ("Windows error(s): " + (@($r.WinErrors | ForEach-Object { $_.Code + $(if ($_.Extend) { '-' + $_.Extend }) }) -join ', ')) }
+    }
 
     # Inventory columns: domain, DC role, Windows licence, agent services, legacy TLS (failures leave a column empty)
     $inv = [ordered]@{}
