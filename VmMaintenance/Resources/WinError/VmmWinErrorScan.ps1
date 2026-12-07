@@ -21,6 +21,11 @@
     error lines at the end of setuperr.log / setupact.log ($WINDOWS.~BT, Windows\Panther, Rollback, NewOs) and
     CBS.log, SetupDiag results in the registry. The logs themselves are never copied; -LogLines adds a few lines.
 
+    Drivers and files named on the root lines are checked on this host, read-only: for an oemNN.inf its INF file,
+    driver store copy, the devices that use it (present, problem code or hidden) and setupapi.dev.log; for a file
+    whether it exists, its version and signature. The verdict (orphaned driver, damaged package, missing file...)
+    becomes the first probable cause with specific steps, in the TL;DR and the case card.
+
         powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\VmmWinErrorScan.ps1
 
     (Bypass applies to this one process only; nothing on the host is reconfigured.) Run as administrator to also
@@ -69,7 +74,7 @@ param(
     [switch]$NoColor
 )
 
-$ScanVersion = '2.22.1'
+$ScanVersion = '2.23.0'
 $Script:Inv = [Globalization.CultureInfo]::InvariantCulture
 
 # ============================================================== output
@@ -319,6 +324,10 @@ function Get-WinRootCause($List) {
         $sid = ''; if ($Matches[1]) { $sid = $Matches[1] }
         $why = 'A user profile could not be loaded while migrating data' + $(if ($sid) { ' (SID ' + $sid + ')' } else { '' }) + ': broken or orphaned profile (ProfileList entry without a usable folder, .bak entry, or a deleted account).'
         $fix = 'Check HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList for that SID (path, .bak twin); back up the profile folder, remove the stale profile (User Profiles dialog, or the key after a backup), delete $WINDOWS.~BT on every drive, reboot, run setup again.'
+    } elseif ($d -match '(?i)\b(oem\d{1,4})\.(?:inf\b|[^\w\s]{3})') {
+        $n = $Matches[1].ToLower() + '.inf'
+        $why = 'Setup could not process the third-party driver package ' + $n + ' while collecting the drivers to carry over. ' + $i.Text
+        $fix = 'Check ' + $n + ' (pnputil /enum-drivers, C:\Windows\INF); remove it if it is orphaned or not needed (pnputil /delete-driver ' + $n + ' /uninstall /force, after hours), restart, run setup again.'
     } elseif ($d -match '(?i)([A-Za-z0-9_-]+\.sys)\b') { $why = 'A driver failed: ' + $Matches[1] + '. ' + $i.Text; $fix = 'Update or uninstall ' + $Matches[1] + ' (and its agent), detach unused devices, run setup again.' }
     New-Object PSObject -Property @{ Code = $i.Full; Name = $i.Name; Phase = $i.Phase; Operation = $i.Operation; Why = $why; Fix = $fix; Source = $pick.Source; At = $pick.At; Detail = $pick.Detail }
 }
@@ -339,6 +348,10 @@ function Get-WinCaseKb([string]$RootText, [string[]]$OtherText) {
     $lr = 'https://learn.microsoft.com/en-us/troubleshoot/windows-client/setup-upgrade-and-drivers/windows-10-upgrade-resolution-procedures'
     $lw = 'https://learn.microsoft.com/en-us/troubleshoot/windows-server/installing-updates-features-roles/fix-windows-update-errors'
     $kb = @(
+        @('(?i)inbox status of driver|\boem\d+\.(inf\b|[^\w\s]{3})|driver package.*(missing|not found|could not)',
+          'Driver package that setup cannot carry over',
+          'In the old Windows, setup collects every third-party driver package (oemNN.inf) to carry it over. A package whose INF or driver store files are gone (an orphaned driver, often of a removed program or virtual device) stops it, usually with 0x80070002 (file not found).',
+          'Find the oemNN.inf named in the log: pnputil /enum-drivers (as administrator);Remove it after hours: pnputil /delete-driver oemNN.inf /uninstall /force;Remove hidden devices that used it (Device Manager > View > Show hidden devices);Restart and run setup again', 'https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/pnputil-command-syntax'),
         @('(?i)switch to requested user context|ProfileList|user profile|8007001F-0x0*3000D|0000001F.*MigApply|MigApply.*0000001F',
           'Broken or orphaned user profile',
           'Microsoft: 0x8007001F-0x3000D = first boot failed while migrating data, caused by user profile problems: corrupt entries under ProfileList or invalid files in \Users (after an incomplete upgrade also in Windows.old\Users). "Can''t switch to requested user context: <SID>" names the profile setup could not load. Deleted accounts that are still in ProfileList cause the same.',
@@ -535,7 +548,8 @@ function Get-WinCaseCard($Case) {
         $ri = Get-WinErrorInfo (("$($r.Code)" -split '-')[0]) $(if ("$($r.Code)" -match '-(0x[0-9A-F]+)$') { $Matches[1] } else { '' })
         $l += , @('Bad', ('  Root code:  {0}  {1}' -f $r.Code, $ri.Plain))
         $l += , @('Plain', ('  Why:        ' + $r.Why))
-        if ($r.Phase) { $l += , @('Plain', ('  Setup step: ' + ("$($r.Phase)" -replace '\s*\((?!from the log)[^()]*\)', '') + $(if ($r.Operation) { '; ' + ("$($r.Operation)" -replace '\s*\(from the log\)', '') } else { '' }))) }
+        $st = Get-WinStepText $r.Phase $r.Operation
+        if ($st.Text) { $l += , @('Plain', ('  Setup step: ' + $st.Text.Substring(0, 1).ToUpper() + $st.Text.Substring(1))) }
         $l += , @('Mute', ('  Found in:   ' + $r.Source + $(if ($r.At) { ' at ' + ("$($r.At)" -replace 'T', ' ' -replace 'Z$', '') + ' UTC' } else { '' })))
     }
     $l += , @('Title', '  How it happened')
@@ -552,6 +566,11 @@ function Get-WinCaseCard($Case) {
     }
     $before = @($c.Entries | Where-Object { $_.Role -eq 'Before' }).Count
     if ($before) { $l += , @('Mute', ('  Earlier in the same run: ' + $before + ' code(s) that did not stop setup (in the CSV).')) }
+    $deep = @($c.Deep | Where-Object { $_ })
+    if ($deep.Count) {
+        $l += , @('Title', '  Checked on this host (read-only)')
+        foreach ($d in $deep) { $f = 0; foreach ($x in @($d.Facts)) { $f++; $l += , @($(if ($f -eq 1) { $(if ($d.Severity -eq 'Good') { 'Good' } else { $d.Severity }) } else { 'Plain' }), ('   ' + $(if ($f -eq 1) { '' } else { '  ' }) + $x)) } }
+    }
     $k = 0
     foreach ($x in @($c.Causes)) {
         $k++
@@ -580,6 +599,229 @@ function Read-FileTail([string]$Path, [int]$Bytes) {
     } finally { $fs.Close() }
     if ($cut -and $lines.Count -gt 1) { $lines = $lines[1..($lines.Count - 1)] }   # the first line was cut in half
     $lines
+}
+function Get-WinCaseClues([string[]]$Text) {
+    # Driver packages, device instance IDs and file paths named on the log lines of a case (root and context).
+    # 'oem9.inf' may reach us as 'oem9.---' (masked by whoever copied it): any oemN.xxx is read as oemN.inf.
+    $infs = @(); $devs = @(); $files = @()
+    foreach ($t in @($Text)) {
+        $s = "$t"
+        foreach ($m in [regex]::Matches($s, '(?i)\b(oem\d{1,4})\.(?:inf\b|[^\w\s]{3})')) { $n = $m.Groups[1].Value.ToLower() + '.inf'; if ($infs -notcontains $n) { $infs += $n } }
+        foreach ($m in [regex]::Matches($s, '(?i)(?:^|[\s''"(])([A-Za-z0-9_-]{2,40}\.inf)\b')) { $n = $m.Groups[1].Value.ToLower(); if ($n -notmatch '^oem\d' -and $infs -notcontains $n) { $infs += $n } }
+        foreach ($m in [regex]::Matches($s, '(?i)\b((?:ROOT|PCI|USB|ACPI|SWD|HID|SCSI|STORAGE|VMBUS|HDAUDIO|BTHENUM|DISPLAY|SW)\\[^''"\s,;)]+)')) { $n = $m.Groups[1].Value.ToUpper(); if ($devs -notcontains $n) { $devs += $n } }
+        foreach ($m in [regex]::Matches($s, '(?i)\b([A-Z]:\\[^''"<>|*?\r\n]{1,200}?\.[A-Z0-9]{2,4})(?=\.?(?:[\s''",;)\]]|$))')) {
+            $n = $m.Groups[1].Value
+            if ($n -match '(?i)\\(setuperr|setupact|setupapi\.[a-z]+|CBS)\.log$') { continue }   # the logs we read ourselves
+            if ($files -notcontains $n) { $files += $n }
+        }
+    }
+    New-Object PSObject -Property @{ Infs = @($infs | Select-Object -First 3); Devices = @($devs | Select-Object -First 3); Files = @($files | Select-Object -First 3) }
+}
+function Get-WinDevProblem([int]$Code) {
+    # Device Manager problem codes (ConfigManagerErrorCode) in plain words
+    $p = @{ 1 = 'not configured correctly'; 3 = 'driver corrupted or out of memory'; 10 = 'cannot start'; 12 = 'not enough free resources'; 14 = 'needs a restart'
+        18 = 'drivers need to be reinstalled'; 19 = 'registry entry damaged'; 21 = 'being removed'; 22 = 'disabled'; 24 = 'not present or not working'; 28 = 'drivers not installed'
+        31 = 'not working, Windows cannot load its drivers'; 32 = 'driver service disabled'; 37 = 'driver failed to initialise'; 39 = 'driver corrupted or missing'
+        41 = 'driver loaded but the hardware is not found'; 43 = 'stopped after reporting problems'; 45 = 'not connected'; 48 = 'driver blocked (known problems)'; 52 = 'driver not signed' }
+    if ($p.ContainsKey($Code)) { return ('problem code ' + $Code + ': ' + $p[$Code]) }
+    'problem code ' + $Code
+}
+function Get-WinInfFacts([string]$Path) {
+    # Provider, Class, DriverVer and CatalogFile of an INF file (%strings% resolved). Read-only.
+    $v = @{}; $str = @{}; $sec = ''
+    $fi = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if ($fi.Length -gt 2097152) { return New-Object PSObject -Property @{ Provider = ''; Class = ''; Version = ''; Catalog = '' } }
+    foreach ($l in @(Get-Content -LiteralPath $Path -ErrorAction Stop)) {
+        $t = ("$l" -replace ';.*$', '').Trim()
+        if ($t -match '^\[(.+)\]$') { $sec = $Matches[1].ToLower(); continue }
+        if ($t -notmatch '^([^=]+?)\s*=\s*(.*)$') { continue }
+        $k = $Matches[1].Trim().ToLower(); $x = $Matches[2].Trim().Trim('"')
+        if ($sec -eq 'version') { $v[$k] = $x } elseif ($sec -eq 'strings' -and -not $str.ContainsKey($k)) { $str[$k] = $x }
+    }
+    $get = { param($n) $x = "$($v[$n])"; if ($x -match '^%(.+)%$' -and $str.ContainsKey($Matches[1].ToLower())) { $x = $str[$Matches[1].ToLower()] }; $x }
+    $cat = & $get 'catalogfile'; if (-not $cat) { $cat = & $get 'catalogfile.ntamd64' }
+    New-Object PSObject -Property @{ Provider = (& $get 'provider'); Class = (& $get 'class'); Version = (& $get 'driverver'); Catalog = $cat }
+}
+function Get-WinDriverCheck([string]$Inf, [string[]]$Devices) {
+    # Read-only check of one driver package named by setup: is the INF in Windows\INF, is its DriverStore copy
+    # there, which devices use it and are they present or hidden, what setupapi.dev.log says about it.
+    # Returns Title, Facts (plain lines), Cause, Steps, Severity (Bad = broken, Warn = suspect).
+    $win = $env:SystemRoot; if (-not $win) { $win = 'C:\Windows' }
+    $reg = $Script:WinSysReg; if (-not $reg) { $reg = 'HKLM:\SYSTEM' }   # the tests point it elsewhere
+    $facts = @(); $inf = $Inf.ToLower(); $isOem = $inf -match '^oem\d+\.inf$'
+    $infPath = Join-Path (Join-Path $win 'INF') $inf
+    $exists = Test-Path -LiteralPath $infPath
+    $info = $null
+    if ($exists) { try { $info = Get-WinInfFacts $infPath } catch { $facts += ($inf + ': the INF file exists but could not be read (' + (Protect-Text $_.Exception.Message) + ')') } }
+    # The DriverStore name (Windows 8 / 2012 and later): HKLM\SYSTEM\DriverDatabase\DriverInfFiles\oemN.inf
+    $store = ''; $storeOk = $null
+    try {
+        $k = Get-Item -LiteralPath ($reg + '\DriverDatabase\DriverInfFiles\' + $inf) -ErrorAction Stop
+        $dv = @($k.GetValue('')); if ($dv.Count) { $store = "$($dv[$dv.Count - 1])" }
+    } catch { }
+    if ($store) { $storeOk = Test-Path -LiteralPath (Join-Path (Join-Path (Join-Path (Join-Path $win 'System32') 'DriverStore') 'FileRepository') $store) }
+    # Devices that use it (WMI) and the devices setup named
+    $users = @()
+    try { $users = @(Get-Wmi 'Win32_PnPSignedDriver' ("InfName='" + $inf + "'") | Where-Object { $_ }) } catch { $facts += ('Could not list the devices that use ' + $inf + ' (' + (Protect-Text $_.Exception.Message) + ')') }
+    $prov = ''; $cls = ''; $ver = ''
+    if ($info) { $prov = $info.Provider; $cls = $info.Class; $ver = $info.Version }
+    foreach ($u in $users) { if (-not $prov -and $u.DriverProviderName) { $prov = "$($u.DriverProviderName)" }; if (-not $ver -and $u.DriverVersion) { $ver = "$($u.DriverVersion)" }; if (-not $cls -and $u.DeviceClass) { $cls = "$($u.DeviceClass)" } }
+    $ids = @($Devices | Where-Object { $_ }); foreach ($u in $users) { $d = "$($u.DeviceID)".ToUpper(); if ($d -and $ids -notcontains $d) { $ids += $d } }
+    $devTxt = @(); $phantom = 0; $problem = 0; $root = $false; $devName = ''
+    foreach ($id in @($ids | Select-Object -First 3)) {
+        if ($id -like 'ROOT\*') { $root = $true }
+        $name = ''; $state = ''
+        $wq = $id -replace '\\', '\\' -replace "'", "\'"
+        $pe = $null; try { $pe = @(Get-Wmi 'Win32_PnPEntity' ("DeviceID='" + $wq + "'"))[0] } catch { }
+        if ($pe) {
+            $name = "$($pe.Name)"; $cm = 0; try { $cm = [int]$pe.ConfigManagerErrorCode } catch { }
+            if ($cm -ne 0) { $state = 'present, ' + (Get-WinDevProblem $cm); $problem++ } else { $state = 'present and working' }
+        } else {
+            $rk = $null; try { $rk = Get-ItemProperty -LiteralPath ($reg + '\CurrentControlSet\Enum\' + $id) -ErrorAction Stop } catch { }
+            if ($rk) { $name = ("$($rk.FriendlyName)", "$($rk.DeviceDesc)" | Where-Object { $_ } | Select-Object -First 1); $state = 'not connected (hidden device that Windows still remembers)'; $phantom++ }
+            else { $state = 'not found on this host' }
+        }
+        $name = ($name -replace '^@[^;]*;', '').Trim()
+        if (-not $devName -and $name) { $devName = $name }
+        $devTxt += ('Device ' + $id + $(if ($name) { ' "' + $name + '"' } else { '' }) + ': ' + $state + $(if ($id -like 'ROOT\*') { ' (a software device created by an installed program, not hardware)' } else { '' }))
+    }
+    # setupapi.dev.log: the last install sections that name this package, and their result
+    $sa = @()
+    try {
+        $sp = Join-Path (Join-Path $win 'INF') 'setupapi.dev.log'
+        if (Test-Path -LiteralPath $sp) {
+            $hdr = ''; $hit = $false; $res = ''; $err = ''
+            $names = @($inf); if ($store) { $names += ($store -replace '_[^_]+_[0-9a-f]+$', '') }
+            foreach ($l in @(Read-FileTail $sp 1048576)) {
+                if ($l -match '^>>>\s+\[(.+)\]') { $hdr = $Matches[1]; $hit = $false; $err = ''; continue }
+                if ($l -match '^>>>\s+Section start\s+(\S+ \S+)') { $hdr = $hdr + ' at ' + $Matches[1]; continue }
+                foreach ($n in $names) { if ($n -and $l.ToLower().Contains($n.ToLower())) { $hit = $true } }
+                if ($l -match '!!!\s+(.+)$' -and -not $err) { $err = $Matches[1].Trim() }
+                if ($l -match '^<<<\s+\[Exit status:\s*([^\]]+)\]' -and $hit) { $res = ($hdr + ': ' + $Matches[1].Trim() + $(if ($err -and $Matches[1] -notmatch 'SUCCESS') { ' - ' + $err } else { '' })); $sa += (Protect-Text $res); $hit = $false }
+            }
+        }
+    } catch { }
+    # Facts, then the verdict
+    $what = $inf + $(if ($store) { ' (' + ($store -replace '_[^_]+_[0-9a-f]+$', '') + ')' } else { '' })
+    $desc = @(); if ($prov) { $desc += ('provider ' + $prov) }; if ($cls) { $desc += ('class ' + $cls) }; if ($ver) { $desc += ('version ' + $(if ($ver -match '^([0-9/.-]+)\s*,\s*(\S+)$') { $Matches[2] + ' (' + $Matches[1] + ')' } else { $ver })) }
+    $facts = @(('Driver package ' + $what + $(if ($desc.Count) { ': ' + ($desc -join ', ') } else { '' }))) + $facts
+    $facts += ('INF file C:\Windows\INF\' + $inf + ': ' + $(if ($exists) { 'present' } else { 'MISSING' }))
+    if ($null -ne $storeOk) { $facts += ('Driver store copy ' + $store + ': ' + $(if ($storeOk) { 'present' } else { 'MISSING' })) }
+    elseif ($isOem -and -not $exists) { $facts += 'Driver store: no record of this package' }
+    if ($info -and -not $info.Catalog) { $facts += 'The INF names no catalog file: the driver is not signed' }
+    $facts += $devTxt
+    if ($sa.Count) { foreach ($x in @($sa | Select-Object -Last 2)) { $facts += ('setupapi.dev.log: ' + $x) } }
+    $who = $(if ($devName) { $devName } elseif ($prov) { $prov } else { '' })
+    $lbl = $inf + $(if ($who) { ' (' + $who + ')' } else { '' })
+    $del = 'As administrator, after hours: pnputil /delete-driver ' + $inf + ' /uninstall /force (Windows 7 / 2008 R2: pnputil -f -d ' + $inf + ')'
+    $hid = 'Device Manager > View > Show hidden devices: right-click the greyed device' + $(if ($devName) { ' "' + $devName + '"' } else { '' }) + ' > Uninstall device, tick "Delete the driver software"'
+    $redo = 'Restart, then run the upgrade again'
+    $prog = $(if ($root) { 'Find the program that created this software device' + $(if ($prov) { ' (from ' + $prov + ')' } else { '' }) + ' in Programs and Features; update or uninstall it before the upgrade' } else { '' })
+    if ($isOem -and -not $exists -and $storeOk -ne $true) {
+        $sev = 'Bad'; $cause = 'Orphaned driver package ' + $lbl
+        $why = 'Windows still lists ' + $inf + ' for a device, but the driver files are gone, so setup cannot check the driver and stops (0x80070002 = file not found).'
+        $steps = @(); if ($prog) { $steps += $prog }; if ($phantom) { $steps += $hid }; $steps += $del; $steps += $redo
+    } elseif ($storeOk -eq $false) {
+        $sev = 'Bad'; $cause = 'Damaged driver package ' + $lbl
+        $why = 'The INF is there but its driver store copy is missing, so setup cannot carry the driver over.'
+        $steps = @(); if ($prog) { $steps += $prog }; $steps += $del; $steps += 'Reinstall the current driver from the vendor if the device is still needed'; $steps += $redo
+    } elseif ($phantom) {
+        $sev = 'Warn'; $cause = 'Driver of a device that is no longer connected: ' + $lbl
+        $why = 'The device is gone but Windows keeps its driver; setup still tries to migrate it.'
+        $steps = @($hid); if ($prog) { $steps += $prog }; $steps += $del; $steps += $redo
+    } elseif ($problem) {
+        $sev = 'Warn'; $cause = 'Device with a driver problem: ' + $lbl
+        $why = 'The device that uses this driver reports a problem in Device Manager.'
+        $steps = @(('Install the vendor''s current driver for ' + $(if ($devName) { $devName } else { $inf }) + ' (one made for the target Windows), or uninstall the device and its driver before the upgrade')); if ($prog) { $steps += $prog }; $steps += $redo
+    } else {
+        $sev = 'Warn'; $cause = 'Third-party driver ' + $lbl + ' that setup could not process'
+        $why = 'The package is intact, yet setup still failed on it, so the driver itself is suspect.'
+        $steps = @(('Update ' + $inf + ' to the vendor''s version for the target Windows, or uninstall it (and the program that installed it) before the upgrade and reinstall it after')); if ($prog) { $steps += $prog }; $steps += $redo
+    }
+    New-Object PSObject -Property @{ Kind = 'Driver'; Title = ('Driver ' + $lbl); Facts = $facts; Cause = $cause; Why = $why; Steps = $steps; Severity = $sev
+        Link = 'https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/pnputil-command-syntax' }
+}
+function Get-WinFileCheck([string]$Path) {
+    # Read-only check of one file named by setup: exists, size, version, company, signature, readable
+    $facts = @(); $p = $Path
+    if (Test-Path -LiteralPath $p -PathType Leaf) {
+        $fi = Get-Item -LiteralPath $p -Force
+        $f = 'File ' + $p + ': present, ' + $fi.Length + ' bytes, changed ' + $fi.LastWriteTime.ToUniversalTime().ToString('yyyy-MM-dd HH:mm') + ' UTC'
+        try { $vi = $fi.VersionInfo; if ($vi.FileVersion) { $f += ', version ' + ("$($vi.FileVersion)" -replace '\s.*$', '') }; if ($vi.CompanyName) { $f += ', ' + ("$($vi.CompanyName)" -replace '[^\x20-\x7E]', '') } } catch { }
+        $facts += $f
+        $rd = $true; try { $fs = [IO.File]::Open($p, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite); $fs.Close() } catch { $rd = $false; $facts += ('  Not readable: ' + (Protect-Text $_.Exception.Message)) }
+        $sg = ''; try { $sg = "$((Get-AuthenticodeSignature -FilePath $p -ErrorAction Stop).Status)" } catch { }
+        if ($sg -and $sg -ne 'Valid') { $facts += ('  Signature: ' + $sg + $(if ($sg -eq 'NotSigned') { ' (system files are often catalog-signed: this alone is not a fault)' } else { '' })) }
+        if (-not $rd) { return New-Object PSObject -Property @{ Kind = 'File'; Title = ('File ' + $p); Facts = $facts; Cause = ('File setup could not read: ' + $p); Why = 'The file is there but locked or denied.'; Steps = @('Find what locks or protects it (antivirus, a backup or encryption agent) and pause or exclude it during the upgrade', 'Run the upgrade again'); Severity = 'Warn'; Link = '' } }
+        return New-Object PSObject -Property @{ Kind = 'File'; Title = ('File ' + $p); Facts = $facts; Cause = ''; Why = ''; Steps = @(); Severity = 'Good'; Link = '' }
+    }
+    $dir = Split-Path -Parent $p; $de = $false; if ($dir) { $de = Test-Path -LiteralPath $dir }
+    $facts += ('File ' + $p + ': MISSING' + $(if ($dir) { ' (its folder ' + $(if ($de) { 'exists' } else { 'is missing too' }) + ')' } else { '' }))
+    $owner = ''
+    if ($p -match '(?i)\\(System32\\drivers|INF|DriverStore)\\') { $owner = 'a driver' } elseif ($p -match '(?i)\$WINDOWS\.~BT|.Sources.') { $owner = 'the setup media' } elseif ($p -match '(?i)\\Program Files') { $owner = 'an installed program' }
+    $steps = @()
+    if ($owner -eq 'the setup media') { $steps += 'The setup files are incomplete: delete C:\$WINDOWS.~BT, copy or download the media again (check its hash)' }
+    elseif ($owner -eq 'a driver') { $steps += 'Find the driver that owns this file (pnputil /enum-drivers, Device Manager); reinstall it from the vendor or remove it before the upgrade' }
+    elseif ($owner -eq 'an installed program') { $steps += 'Repair or reinstall the program that owns this file (Programs and Features), or uninstall it before the upgrade' }
+    else { $steps += 'Find the program or driver that owns this file and repair, reinstall or remove it' }
+    $steps += 'Run the upgrade again'
+    New-Object PSObject -Property @{ Kind = 'File'; Title = ('File ' + $p); Facts = $facts; Cause = ('Missing file ' + $p + $(if ($owner) { ' (' + $owner + ')' } else { '' })); Why = 'Setup needs this file and it is not on the disk.'; Steps = $steps; Severity = 'Bad'; Link = '' }
+}
+function Get-WinCaseDeep($Case) {
+    # Looks deeper at a case whose root names a driver or a file (the common ones): checks them on this host,
+    # read-only. Returns the checks (Get-WinDriverCheck / Get-WinFileCheck results), broken ones first.
+    if (-not $Script:WinDeepCache) { $Script:WinDeepCache = @{} }
+    $txt = @(); foreach ($e in @($Case.Entries)) { if ($e.Role -eq 'Root' -or $e.Role -eq 'Context') { $txt += "$($e.Detail)" } }
+    if (-not $txt.Count -and $Case.Root) { $txt += "$($Case.Root.Detail)" }
+    $cl = Get-WinCaseClues $txt
+    $out = @()
+    foreach ($i in $cl.Infs) {
+        $k = 'inf|' + $i
+        if (-not $Script:WinDeepCache.ContainsKey($k)) { try { $Script:WinDeepCache[$k] = Get-WinDriverCheck $i $cl.Devices } catch { $Script:WinDeepCache[$k] = $null } }
+        if ($Script:WinDeepCache[$k]) { $out += $Script:WinDeepCache[$k] }
+    }
+    foreach ($f in $cl.Files) {
+        $k = 'file|' + $f.ToLower()
+        if (-not $Script:WinDeepCache.ContainsKey($k)) { try { $Script:WinDeepCache[$k] = Get-WinFileCheck $f } catch { $Script:WinDeepCache[$k] = $null } }
+        if ($Script:WinDeepCache[$k]) { $out += $Script:WinDeepCache[$k] }
+    }
+    @(@($out | Where-Object { $_.Severity -eq 'Bad' }) + @($out | Where-Object { $_.Severity -eq 'Warn' }) + @($out | Where-Object { $_.Severity -eq 'Good' }))
+}
+function Add-WinCaseDeep($Case) {
+    # Puts the deeper checks on the case (Deep) and their verdicts first in its causes, so the card, the TL;DR
+    # and the laptop line name the driver or file found on this host instead of a generic fix.
+    $d = @(Get-WinCaseDeep $Case)
+    Add-Member -InputObject $Case -MemberType NoteProperty -Name Deep -Value $d -Force
+    $new = @()
+    foreach ($x in $d) {
+        if (-not $x.Cause) { continue }
+        $new += New-Object PSObject -Property @{ Cause = $x.Cause; Research = ('Checked on this host: ' + $x.Why); Steps = @($x.Steps); Link = $x.Link; From = 'checked on this host' }
+    }
+    if ($new.Count) {
+        # The general driver research is replaced by what was found on this host
+        $rest = @($Case.Causes | Where-Object { $_ -and -not (@($d | Where-Object { $_.Kind -eq 'Driver' -and $_.Cause }).Count -and $_.Cause -eq 'Driver package that setup cannot carry over') })
+        $Case.Causes = @($new + $rest)
+    }
+    $Case
+}
+function Get-WinStepText([string]$Phase, [string]$Operation) {
+    # The setup step in plain words: How (what setup was doing) and Where (which part of the upgrade)
+    $ph = ("$Phase" -replace '\s*\([^()]*\)', '').Trim(); $op = ("$Operation" -replace '\s*\([^()]*\)', '').Trim()
+    $where = ''
+    if ($ph -match '^Downlevel') { $where = 'in the old Windows, before the first restart' }
+    elseif ($ph -match '^SafeOS') { $where = 'in the setup environment, after the first restart' }
+    elseif ($ph -match '^First boot.* or ') { $where = 'in the new Windows (first or second start)' }
+    elseif ($ph -match '^First boot') { $where = 'in the first start of the new Windows' }
+    elseif ($ph -match '^OOBE') { $where = 'in the second start of the new Windows' }
+    elseif ($ph -match '^Uninstall') { $where = 'while going back to the old Windows' }
+    $ops = @{ 'Install drivers' = 'installing drivers'; 'Add driver' = 'adding a driver'; 'Apply image' = 'applying the new Windows image'; 'Download updates' = 'downloading setup updates'
+        'Install updates' = 'installing setup updates'; 'Sysprep' = 'preparing the new Windows'; 'Boot' = 'starting the new Windows'; 'Pre-OOBE' = 'finishing setup before the first sign-in'
+        'Copy payload' = 'copying the setup files'; 'Prepare rollback' = 'preparing the way back'; 'Prepare SafeOS' = 'preparing the setup environment' }
+    $how = ''
+    if ($op -eq 'Migrate data') { if ($ph -match '^(Downlevel|SafeOS)') { $how = 'collecting the drivers, data and settings to carry over' } else { $how = 'moving user data and settings to the new Windows' } }
+    elseif ($ops.ContainsKey($op)) { $how = $ops[$op] }
+    elseif ($op -and $op -notmatch '^(Unknown|Diagnostics)') { $how = $op.ToLower() }
+    New-Object PSObject -Property @{ How = $how; Where = $where; Text = ((@($how, $where) | Where-Object { $_ }) -join ', ') }
 }
 function Get-WinUpgradeError([int]$Days, [int]$LogLines) {
     # Read-only. Every Windows error code found for an in-place upgrade, setup or servicing failure in the last
@@ -664,17 +906,18 @@ function Get-WinUpgradeError([int]$Days, [int]$LogLines) {
             continue
         }
         $isAct = $src -like 'setupact*'; $isCbs = $src -like 'CBS*'
-        $seen = @(); $hits = @()
-        for ($i = $lines.Count - 1; $i -ge 0 -and $hits.Count -lt 6; $i--) {
+        $seen = @{}; $hits = @()
+        for ($i = $lines.Count - 1; $i -ge 0 -and $hits.Count -lt 10; $i--) {
             $l = $lines[$i]
             if ($isAct -and $l -notmatch '^\S+ \S+,? +Error\b' -and $l -notmatch '(?i)overall result') { continue }
             if ($isCbs -and $l -notmatch '^\S+ \S+,? +(Error|Fatal)\b') { continue }   # CBS Info/Warning lines say 'Failed' too: not errors
             if ($l -match '(?i)swallowing') { continue }   # hwreqchk and others: an error setup ignored on purpose
             $hit = [regex]::Match($l, $rx); if (-not $hit.Success) { continue }
             $key = $hit.Groups[1].Value.ToUpper() + '-' + $hit.Groups[2].Value.ToUpper()
-            if ($skip -contains $hit.Groups[1].Value.ToUpper() -or $seen -contains $key) { continue }
-            $seen += $key
+            if ($skip -contains $hit.Groups[1].Value.ToUpper()) { continue }
             $at = $fi.LastWriteTime; if ($l -match '^(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d)') { try { $at = [DateTime]::Parse($Matches[1], $Script:Inv) } catch { } }
+            if ($seen.ContainsKey($key) -and ($seen[$key] - $at).TotalMinutes -le 45) { continue }   # the same code again in the same run; an earlier run keeps its own
+            $seen[$key] = $at
             $hits += , @($hit.Groups[1].Value, $hit.Groups[2].Value, $at, ($l -replace '^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d,?\s*', ''))
         }
         foreach ($h in $hits) { & $add $h[0] $h[1] $src $h[2] $h[3] }
@@ -695,6 +938,10 @@ function Get-WinUpgradeError([int]$Days, [int]$LogLines) {
     # One per code (the newest), newest first; a combined code (with extend) wins over the bare one from the same source
     $cause = $null; try { $cause = Get-WinRootCause $list } catch { }
     $cases = @(); try { $cases = @(Get-WinErrorCases $list) } catch { [void]$notes.Add('Cases: ' + (Protect-Text $_.Exception.Message)) }   # copies: built before the merge below
+    foreach ($c in @($cases | Select-Object -First 5)) {
+        # A driver or a file named by setup (the common causes): checked on this host, read-only
+        try { [void](Add-WinCaseDeep $c) } catch { [void]$notes.Add('Driver/file check: ' + (Protect-Text $_.Exception.Message)) }
+    }
     $by = @{}; $also = @{}
     foreach ($e in $list) {
         $k = ($e.Code -replace '^0x0000', '0x8007') + '|' + $e.Extend   # 0x0000001F and 0x8007001F are the same error
@@ -774,10 +1021,22 @@ function Test-UnderTemp([string]$Path) {
     $p = "$Path".TrimEnd('\')
     $p -match '^(?i)C:\\Temp(\\[^\\/:*?"<>|]+)*$' -and $p -notmatch '\\\.\.(\\|$)'
 }
+function Get-Wmi([string]$Class, [string]$Filter) {
+    # One WMI read. Get-WmiObject (PowerShell 2.0 to 5.1); Get-CimInstance where Get-WmiObject does not exist
+    # (PowerShell 7). Throws when the class cannot be read.
+    $cim = $Script:WmiUseCim   # never set on a host; the tests set it to reach both branches
+    if ($null -eq $cim) { $cim = -not (Get-Command Get-WmiObject -ErrorAction SilentlyContinue) }
+    if (-not $cim) {
+        if ($Filter) { return Get-WmiObject -Class $Class -Filter $Filter -ErrorAction Stop }
+        return Get-WmiObject -Class $Class -ErrorAction Stop
+    }
+    if ($Filter) { return Get-CimInstance -ClassName $Class -Filter $Filter -ErrorAction Stop }
+    Get-CimInstance -ClassName $Class -ErrorAction Stop
+}
 function Get-HostLine {
     $os = ''; $build = ''
     try {
-        if (Get-Command Get-WmiObject -ErrorAction SilentlyContinue) { $o = Get-WmiObject Win32_OperatingSystem -ErrorAction Stop } else { $o = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop }
+        $o = @(Get-Wmi 'Win32_OperatingSystem')[0]
         $os = ("$($o.Caption)" -replace '[^\x20-\x7E]', '').Trim(); $build = "$($o.BuildNumber)"
     } catch { }
     New-Object PSObject -Property @{ Name = $env:COMPUTERNAME; OS = $os; Build = $build }
@@ -798,19 +1057,18 @@ function Get-PlainCase($Case) {
     $when = $d1 + $(if ($d2 -and $d2 -ne $d1) { ' to ' + $(if ($d2.Substring(0, 10) -eq $d1.Substring(0, 10)) { $d2.Substring(11) } else { $d2 }) } else { '' }) + $(if ($d1) { ' UTC' } else { '' })
     $c1 = $null; foreach ($x in @($k.Causes)) { if ($x.Cause -ne 'Consequence of an earlier failure') { $c1 = $x; break } }
     $why = ''; if ($r) { $why = ("$($r.Why)" -replace '\s+', ' ').Trim() }
-    $steps = @(); if ($c1) { $steps = @($c1.Steps | Select-Object -First 3) } elseif ($r) { $steps = @($r.Fix) }
+    $steps = @(); if ($c1) { $steps = @($c1.Steps | Select-Object -First 4) } elseif ($r) { $steps = @($r.Fix) }
     $side = @($k.Entries | Where-Object { $_.Role -eq 'Side effect' }).Count
-    $op = ("$($r.Operation)" -replace '\s*\(from the log\)', '')
-    $ops = @{ 'Migrate data' = 'moving user data and settings to the new Windows'; 'Install drivers' = 'installing drivers'; 'Apply image' = 'applying the new Windows image'
-        'Download updates' = 'downloading setup updates'; 'Sysprep' = 'preparing the new Windows'; 'Boot' = 'starting the new Windows'; 'Pre-OOBE' = 'finishing setup before the first sign-in' }
-    $how = ''; if ($ops.ContainsKey($op)) { $how = $ops[$op] }
+    $how = ''; if ($r) { $how = (Get-WinStepText $r.Phase $r.Operation).How }
+    $host1 = $null; foreach ($x in @($k.Deep | Where-Object { $_ -and $_.Cause })) { $host1 = $x; break }
     $code = ''; if ($r) { $code = $r.Code + ' (' + (Get-WinErrorInfo (("$($r.Code)" -split '-')[0]) $(if ("$($r.Code)" -match '-(0x[0-9A-F]+)$') { $Matches[1] } else { '' })).Plain + ')' }
     if ($cancelOnly) {
         $what = 'A Windows upgrade run was cancelled before it finished.'
         $why = 'Only cancel codes were logged (setup ended, download cancelled): nothing in the logs says an error caused it; a person, a maintenance tool, a restart or setup itself stopped it.'
         $steps = @('Check what stopped setup at that time (maintenance window, restart, the person running it)', 'Run setup again and let it finish'); $c1 = $null
     }
-    New-Object PSObject -Property @{ What = $what; When = $when; Why = $why; Cause = $(if ($c1) { $c1.Cause } else { '' }); How = $how; Steps = $steps; Code = $code; Side = $side; Rolled = $rolled }
+    New-Object PSObject -Property @{ What = $what; When = $when; Why = $why; Cause = $(if ($c1) { $c1.Cause } else { '' }); How = $how; Steps = $steps; Code = $code; Side = $side; Rolled = $rolled
+        Checked = $(if ($host1 -and $c1 -and $c1.Cause -eq $host1.Cause) { $host1.Why } else { '' }) }
 }
 function Get-TldrText($Case, $HostInfo) {
     # The TL;DR: one short plain paragraph (what failed, when, how and why), then up to 3 fix steps
@@ -820,11 +1078,15 @@ function Get-TldrText($Case, $HostInfo) {
     else { $t = 'On ' + $p.When + ' the Windows upgrade on ' + $HostInfo.Name + ' failed' + $(if ($p.Rolled) { ' and Windows went back to the previous version.' } else { '.' }) }
     $sid = ''; if ("$($p.Why)" -match '(S-1-5-[0-9-]+)') { $sid = $Matches[1] }
     $why = ''
-    if ($p.Cause) { $why = 'the probable cause is a ' + $p.Cause.Substring(0, 1).ToLower() + $p.Cause.Substring(1) + $(if ($sid) { ' (user SID ' + $sid + ', which setup could not load)' } else { '' }) }
+    if ($p.Cause) {
+        $cn = $p.Cause.Substring(0, 1).ToLower() + $p.Cause.Substring(1)
+        $why = 'the probable cause is ' + $(if ($cn -match '^[aeiou]') { 'an ' } else { 'a ' }) + $cn + $(if ($sid) { ' (user SID ' + $sid + ', which setup could not load)' } else { '' })
+    }
     elseif ($p.Why) { $why = $p.Why.Substring(0, 1).ToLower() + $p.Why.Substring(1) -replace '\.$', '' }
     if ($p.How) { $t += ' It stopped while ' + $p.How + $(if ($why) { ': ' + $why } else { '' }) + '.' }
     elseif ($why) { $t += ' ' + $why.Substring(0, 1).ToUpper() + $why.Substring(1) + '.' }
     if ($t -notmatch '\.$') { $t += '.' }
+    if ($p.Checked) { $t += ' Checked on this host: ' + $p.Checked }
     if ($p.Code) { $t += ' Error code ' + $p.Code + $(if ($p.Side -gt 0) { '; the ' + $p.Side + ' other code(s) of this run are side effects of it' } else { '' }) + '.' }
     $out = @('TL;DR (case ' + $Case.Id + ', ' + $HostInfo.Name + '): ' + $t)
     $n = 0; foreach ($s in $p.Steps) { $n++; $out += ($(if ($n -eq 1) { 'To fix: ' } else { '        ' }) + $n + ') ' + "$s".Trim()) }
@@ -859,7 +1121,7 @@ function Get-ReportText($Found, $HostInfo, [string]$At, $Case) {
     $t += '=================================================================='
     $t += ('FULL REPORT - case ' + $k.Id + ' on ' + $HostInfo.Name + ', ' + $HostInfo.OS + ' (build ' + $HostInfo.Build + ')')
     $t += ('Checked ' + $At + ' UTC (last ' + $Days + ' day(s)): Windows upgrade summary events, Windows Update failures,')
-    $t += 'setup logs (setuperr.log, setupact.log in $WINDOWS.~BT, Windows\Panther, Rollback) and CBS.log. Read-only.'
+    $t += 'setup logs (setuperr.log, setupact.log in $WINDOWS.~BT, Windows\Panther, Rollback), CBS.log, and the drivers and files they name. Read-only.'
     if (@($Found.Notes).Count) { $t += 'Could not read:'; foreach ($x in @($Found.Notes)) { if ($x) { $t += ('   ' + $x) } } }
     $t += ''
     $t += ('What happened: ' + $p.What + ' (' + $p.When + ')')

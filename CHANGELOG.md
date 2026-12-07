@@ -1,5 +1,30 @@
-<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.22.1 - 2026-12-07:4-23 | 2.22.0 - 2026-12-07:24-47 | 2.21.1 - 2026-12-07:48-69 | 2.21.0 - 2026-12-07:70-110 | 2.20.0 - 2026-11-18:111-136 | 2.19.0 - 2026-11-18:137-200 | 2.18.1 - 2026-11-18:201-216 | 2.18.0 - 2026-11-18:217-237 | 2.17.1 - 2026-11-17:238-268 | 2.17.0 - 2026-11-16:269-299 | 2.16.0 - 2026-11-16:300-327 | 2.15.2 - 2026-11-16:328-342 | 2.15.1 - 2026-11-16:343-363 | 2.15.0 - 2026-11-16:364-421 | 2.14.0 - 2026-11-15:422-442 | 2.13.0 - 2026-11-15:443-472 | 2.12.0 - 2026-11-14:473-495 | 2.11.0 - 2026-11-14:496-514 | 2.10.0 - 2026-11-14:515-533 | 2.9.0 - 2026-11-14:534-546 | 2.8.0 - 2026-11-14:547-560 | 2.7.0 - 2026-11-14:561-578 | 2.6.0 - 2026-11-14:579-586 | 2.5.0 - 2026-11-14:587-599 | 2.4.0 - 2026-11-14:600-610 | 2.3.0 - 2026-11-14:611-625 | 2.2.1 - 2026-11-14:626-632 | 2.2.0 - 2026-11-14:633-640 | 2.1.0 - 2026-11-14:641-658 | 2.0.0 - 2026-11-14:659-664 | 1.0.0 - 2026-11-14:665-670 -->
+<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.23.0 - 2026-12-07:4-28 | 2.22.1 - 2026-12-07:29-48 | 2.22.0 - 2026-12-07:49-72 | 2.21.1 - 2026-12-07:73-94 | 2.21.0 - 2026-12-07:95-135 | 2.20.0 - 2026-11-18:136-161 | 2.19.0 - 2026-11-18:162-225 | 2.18.1 - 2026-11-18:226-241 | 2.18.0 - 2026-11-18:242-262 | 2.17.1 - 2026-11-17:263-293 | 2.17.0 - 2026-11-16:294-324 | 2.16.0 - 2026-11-16:325-352 | 2.15.2 - 2026-11-16:353-367 | 2.15.1 - 2026-11-16:368-388 | 2.15.0 - 2026-11-16:389-446 | 2.14.0 - 2026-11-15:447-467 | 2.13.0 - 2026-11-15:468-497 | 2.12.0 - 2026-11-14:498-520 | 2.11.0 - 2026-11-14:521-539 | 2.10.0 - 2026-11-14:540-558 | 2.9.0 - 2026-11-14:559-571 | 2.8.0 - 2026-11-14:572-585 | 2.7.0 - 2026-11-14:586-603 | 2.6.0 - 2026-11-14:604-611 | 2.5.0 - 2026-11-14:612-624 | 2.4.0 - 2026-11-14:625-635 | 2.3.0 - 2026-11-14:636-650 | 2.2.1 - 2026-11-14:651-657 | 2.2.0 - 2026-11-14:658-665 | 2.1.0 - 2026-11-14:666-683 | 2.0.0 - 2026-11-14:684-689 | 1.0.0 - 2026-11-14:690-695 -->
 # Changelog
+
+## 2.23.0 - 2026-12-07
+
+Driver and file deep-dive, after the second real-host run (root `0x80070002` "Unable to determine inbox status of
+driver 'oem9...'" with only a generic fix). Still **alpha**. Copy the new `VmmWinErrorScan.ps1`, rebuild the
+Extractor with `vmm extractor`, copy the new `VmmFallback.ps1`.
+
+- **Driver named by setup (oemNN.inf, any .inf, device ID): checked on the host, read-only.** INF present in
+  `C:\Windows\INF` (provider, class, version, catalog), driver store copy (`DriverDatabase` record + FileRepository
+  folder), devices that use it (`Win32_PnPSignedDriver`) and their state (present / problem code / hidden device
+  still remembered; `ROOT\...` = a software device made by a program), its install results in `setupapi.dev.log`.
+- **Verdict with specific steps:** orphaned package (INF gone), damaged package (store copy gone), driver of a
+  device no longer connected, device with a problem code, or an intact third-party driver that setup could not
+  process. Steps name the driver and device: find the program, hidden device in Device Manager,
+  `pnputil /delete-driver oemNN.inf /uninstall /force` after hours, restart, run setup again.
+- **File named by setup:** exists, size, version, company, signature, readable; a missing file says who owns it
+  (driver, setup media, program) and what to do.
+- The host check is the first probable cause, in the TL;DR ("Checked on this host: ...") and on the card
+  ("Checked on this host (read-only)"); the laptop case line carries it too.
+- `oem9.---` (a name masked before it reached the log or the paste) is read as `oem9.inf`.
+- **Setup step in plain words:** "Collecting the drivers, data and settings to carry over, in the old Windows,
+  before the first restart" instead of "Downlevel (from the log); Migrate data".
+- The same code again in an earlier run of the same log is kept (it was dropped as a duplicate), so every run
+  is its own case.
+- Scan: WMI through `Get-Wmi` (Get-WmiObject, Get-CimInstance only where it is missing).
 
 ## 2.22.1 - 2026-12-07
 
@@ -666,4 +691,4 @@ Release preparation. Still **alpha**: the label is dropped only on Kay's go (see
 
 - Original ten scripts refactored into the VmMaintenance module, all environment values moved to local config.
 
-_Last updated: 2026-12-07 13:33 UTC_
+_Last updated: 2026-12-07 14:54 UTC_

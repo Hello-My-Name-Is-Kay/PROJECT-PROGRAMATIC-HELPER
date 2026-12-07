@@ -16,7 +16,7 @@ BeforeAll {
     $script:scanPath = Join-Path $script:repo 'VmMaintenance\Resources\WinError\VmmWinErrorScan.ps1'
     $script:scanText = [IO.File]::ReadAllText($script:scanPath)
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:agentPath, [ref]$null, [ref]$null)
-    foreach ($n in 'Get-WinErrorInfo', 'Get-WinRootCause', 'Get-WinCaseKb', 'Get-WinErrorCases', 'Get-WinCaseCard', 'Show-WinCaseLine', 'Get-WinHumanLine', 'Read-FileTail', 'Get-WinUpgradeError', 'ConvertTo-WinErrorLines', 'Protect-Text') {
+    foreach ($n in 'Get-WinErrorInfo', 'Get-WinRootCause', 'Get-WinCaseKb', 'Get-WinErrorCases', 'Get-WinCaseCard', 'Show-WinCaseLine', 'Get-WinHumanLine', 'Get-WinCaseClues', 'Get-WinDevProblem', 'Get-WinInfFacts', 'Get-WinDriverCheck', 'Get-WinFileCheck', 'Get-WinCaseDeep', 'Add-WinCaseDeep', 'Get-WinStepText', 'Get-Wmi', 'Read-FileTail', 'Get-WinUpgradeError', 'ConvertTo-WinErrorLines', 'Protect-Text') {
         $fn = $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true) | Select-Object -First 1
         . ([scriptblock]::Create($fn.Extent.Text))
     }
@@ -187,6 +187,53 @@ Describe 'Error table (host side)' {
         (Get-WinErrorInfo '0x80070004' '').Name | Should -Not -Match 'TOO_MANY_OPEN_FILES'
         (Get-WinErrorInfo '0xC1900110' '').Plain | Should -Be 'setup ended (cancelled)'
         Get-WinHumanLine 'Error X CDlpActionImpl<class A<class B<class C> > >::Run(1): Result = 0x1' | Should -Be 'Error X CDlpActionImpl::Run(1): Result = 0x1'
+    }
+    It 'digs into a driver named by setup: oemN.inf (also when masked), its INF, devices, setupapi.dev.log and a specific fix' {
+        $saved = $env:SystemRoot
+        try {
+            $win = Join-Path $TestDrive 'Windows'; New-Item -ItemType Directory -Path (Join-Path $win 'INF') -Force | Out-Null
+            $env:SystemRoot = $win
+            $Script:WinSysReg = 'HKLM:\SOFTWARE\VmmTestNoSuchKey'   # never the runner's own driver database
+            Set-Content -LiteralPath (Join-Path (Join-Path $win 'INF') 'setupapi.dev.log') -Value @('>>>  [Device Install - ROOT\SYSTEM\0001]', '>>>  Section start 2026/11/30 10:00:00.123', '     dvi: oem9.inf', '!!!  dvi: Driver package not found', '<<<  Section end', '<<<  [Exit status: FAILURE(0xe0000203)]')
+            function Get-Wmi([string]$Class, [string]$Filter) { if ($Class -eq 'Win32_PnPSignedDriver') { New-Object PSObject -Property @{ DeviceID = 'ROOT\SYSTEM\0001'; DriverProviderName = 'Contoso'; DriverVersion = '1.2.3'; DeviceClass = 'SYSTEM' } } }
+            $line = "Error      [0x0808fe] MIG    Plugin {plugin-id}: Unable to determine inbox status of driver 'oem9.---' for 'ROOT\SYSTEM\0001'. Error = 0x00000002"
+            $cl = Get-WinCaseClues @($line)
+            $cl.Infs | Should -Be @('oem9.inf')
+            $cl.Devices | Should -Be @('ROOT\SYSTEM\0001')
+            (Get-WinRootCause @((New-Object PSObject -Property @{ Code = '0x80070002'; Extend = ''; Source = 'setuperr.log ($WINDOWS.~BT\Sources\Panther)'; At = '2026-12-03T19:51:55Z'; Detail = $line }))).Why | Should -Match 'driver package oem9\.inf'
+            # Orphaned: the INF is gone
+            $Script:WinDeepCache = @{}
+            $d = Get-WinDriverCheck 'oem9.inf' @('ROOT\SYSTEM\0001')
+            $d.Severity | Should -Be 'Bad'
+            $d.Cause | Should -Match '^Orphaned driver package oem9\.inf \(Contoso\)'
+            ($d.Facts -join '|') | Should -Match 'oem9\.inf: MISSING'
+            ($d.Facts -join '|') | Should -Match 'software device'
+            ($d.Facts -join '|') | Should -Match 'setupapi\.dev\.log: .*FAILURE\(0xe0000203\) - dvi: Driver package not found'
+            ($d.Steps -join '|') | Should -Match 'pnputil /delete-driver oem9\.inf /uninstall /force'
+            # Present and intact: the driver itself is suspect, provider from the INF strings
+            Set-Content -LiteralPath (Join-Path (Join-Path $win 'INF') 'oem9.inf') -Value @('[Version]', 'Class=System', 'Provider=%Mfg%', 'DriverVer=01/02/2020,1.2.3', 'CatalogFile=x.cat', '[Strings]', 'Mfg="Contoso Ltd"')
+            $d2 = Get-WinDriverCheck 'oem9.inf' @('ROOT\SYSTEM\0001')
+            $d2.Severity | Should -Be 'Warn'
+            $d2.Facts[0] | Should -Match 'provider Contoso Ltd, class System, version 1\.2\.3 \(01/02/2020\)'
+            # The case: the host check comes first in the causes, the TL;DR and the card
+            Remove-Item -LiteralPath (Join-Path (Join-Path $win 'INF') 'oem9.inf')
+            $Script:WinDeepCache = @{}
+            $e = New-Object PSObject -Property @{ Code = '0x80070002'; Extend = ''; Source = 'setuperr.log ($WINDOWS.~BT\Sources\Panther)'; At = '2026-12-03T19:51:55Z'; Detail = $line }
+            $c = @(Get-WinErrorCases @($e))[0]
+            [void](Add-WinCaseDeep $c)
+            @($c.Causes)[0].Cause | Should -Match '^Orphaned driver package oem9\.inf'
+            @($c.Causes | Where-Object { $_.Cause -eq 'Driver package that setup cannot carry over' }).Count | Should -Be 0
+            $card = @(Get-WinCaseCard $c | ForEach-Object { $_[1] }) -join "`n"
+            $card | Should -Match 'Checked on this host \(read-only\)'
+            $card | Should -Match 'Setup step: Collecting the drivers, data and settings to carry over, in the old Windows, before the first restart'
+            $card | Should -Not -Match 'Downlevel'
+        } finally { $env:SystemRoot = $saved; $Script:WinDeepCache = @{}; $Script:WinSysReg = $null }
+    }
+    It 'checks a file named by setup: missing, and who owns it' {
+        $f = Get-WinFileCheck (Join-Path $TestDrive 'nope.sys')
+        $f.Severity | Should -Be 'Bad'
+        ($f.Facts -join '|') | Should -Match 'MISSING'
+        (Get-WinCaseClues @('Error SP Failed to open C:\Windows\System32\drivers\abc.sys. Error: 0x80070002')).Files | Should -Be @('C:\Windows\System32\drivers\abc.sys')
     }
     It 'the research table has a cause, research, steps and a Microsoft Learn link in every row' {
         $r = @(Get-WinCaseKb '0xC1900101-0x30018 x' @('0x80070070 not enough space', '0xC1900208 CompatData', '0x80073712 x', '0xC1900107 x', 'driver foo.sys failed'))
@@ -409,10 +456,10 @@ Describe 'Standalone host scan (VmmWinErrorScan.ps1)' {
         foreach ($bad in '\[pscustomobject\]', '\[ordered\]', '::new\(', '\$PSScriptRoot', 'ConvertTo-Json', '::TryParse\(') { $script:scanText | Should -Not -Match $bad }
         @($script:scanTokens | Where-Object { $_.Text -match '^-(i|c)?(not)?in$' -or $_.Text -eq '-shl' -or $_.Text -eq '-shr' }).Count | Should -Be 0
     }
-    It 'calls Get-CimInstance only where Get-WmiObject is missing (Get-HostLine)' {
+    It 'calls Get-CimInstance only where Get-WmiObject is missing (Get-Wmi)' {
         foreach ($c in $script:scanAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Get-CimInstance' }, $true)) {
             $p = $c.Parent; while ($p -and -not ($p -is [System.Management.Automation.Language.FunctionDefinitionAst])) { $p = $p.Parent }
-            $p.Name | Should -Be 'Get-HostLine'
+            $p.Name | Should -Be 'Get-Wmi'
         }
     }
     It 'changes nothing on the host: no service, registry, reboot or network command' {
