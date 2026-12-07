@@ -1,7 +1,7 @@
-<!-- SUMMARY: VmMaintenance: Windows PowerShell fleet console (vmm) + remote host Extractor for pre-upgrade server maintenance; hosts as tickets with counters, workflow manager (DEFAULT + own workflows), guided RDP steps, known fixes, tickets for IT, host runbook; encrypted store, no stored credentials, environment-agnostic, GitHub updates/issues/PRs; 24-column server inventory; live log pane on every screen, encrypted day logs, next SQL/Windows step per host (vmm path); maintenance tools; TL;DR at the top. SECTIONS: TLDR:6-38 | Overview:39-57 | At a glance:58-74 | Quick start:75-98 | Adding machines external dat:99-121 | Media repository:122-150 | Server inventory:151-184 | Snapshot terminal first hand:185-200 | Hands-on staging over RDP RD:201-223 | Extractor the program on the:224-272 | Last fallback no vmm no lapt:273-284 | Console UI:285-331 | CLI:332-406 | GitHub integration:407-423 | OS policy:424-438 | SQL and Windows upgrade path:439-469 | Workflow per host:470-492 | Directory tree:493-527 | Where your data lives never:528-547 | Testing:548-561 | Errors:562-576 | Public repository and licenc:577-590 | Future your work AI model wi:591-600 -->
+<!-- SUMMARY: VmMaintenance: Windows PowerShell fleet console (vmm) + remote host Extractor for pre-upgrade server maintenance; hosts as tickets with counters, workflow manager (DEFAULT + own workflows), guided RDP steps, known fixes, tickets for IT, host runbook; encrypted store, no stored credentials, environment-agnostic, GitHub updates/issues/PRs; 24-column server inventory; live log pane on every screen, encrypted day logs, next SQL/Windows step per host (vmm path); maintenance tools; TL;DR at the top. SECTIONS: TLDR:6-39 | Overview:40-58 | At a glance:59-75 | Quick start:76-99 | Adding machines external dat:100-122 | Media repository:123-151 | Server inventory:152-185 | Snapshot terminal first hand:186-201 | Hands-on staging over RDP RD:202-224 | Extractor the program on the:225-286 | Last fallback no vmm no lapt:287-298 | Console UI:299-345 | CLI:346-421 | GitHub integration:422-438 | OS policy:439-453 | SQL and Windows upgrade path:454-484 | Workflow per host:485-507 | Directory tree:508-542 | Where your data lives never:543-562 | Testing:563-576 | Errors:577-591 | Public repository and licenc:592-605 | Future your work AI model wi:606-616 -->
 # VmMaintenance
 
-**Creator:** Kay (GitHub: Hello-My-Name-Is-Kay) &nbsp;|&nbsp; **Version:** 2.20.0 (alpha) &nbsp;|&nbsp; **This file:** 2026-11-18
+**Creator:** Kay (GitHub: Hello-My-Name-Is-Kay) &nbsp;|&nbsp; **Version:** 2.21.0 (alpha) &nbsp;|&nbsp; **This file:** 2026-12-07
 
 ## TL;DR
 
@@ -21,6 +21,7 @@
 - **Terminal copy failed? Hands-on with checks:** when Stage cannot copy to a host (admin share closed, access denied), vmm offers to continue over **RDP, RDM (Devolutions Remote Desktop Manager) or RDCMan**: it opens the client you pick, puts a copy-and-check script on the clipboard, lists every file for `C:\Temp` with size and SHA256, and when you come back (`V`) **verifies the files on the host** before Stage is marked done. `T` on a host, or `vmm handoff -HostName x`; `vmm rdp -HostName x` just opens a session. No account or password is passed to the client or saved.
 - **Look:** deep iceberg blue: blue-black background, ice-tinted text, deep iceberg top bar, key bar and selected row, iceberg titles; green, orange and red only for statuses (a small block in front of each row, the text stays neutral). 24-bit colour where the console takes it, 16 colours otherwise (`UI.TrueColor`), `--no-color` for none, `UI.DeepBackground = $false` for a black background.
 - **One vmm at a time:** a second vmm that could change something stops and says which process is running; read-only commands (`vmm log -Follow`, `vmm status`, `vmm plan`) still work beside it.
+- **Windows error codes:** a failed in-place upgrade, setup run or update always comes back with its code (`0xC1900101-0x4000D`, `0x800F0922`), meaning, phase, source, log line and fix; the bulky setup logs are optional (`WinError.SetupLogLines`, Fallback `-SetupLogs`). `vmm winerror`, `E` on a host, daily report, tickets.
 - **Agent health:** Qualys, CrowdStrike, Zabbix, Ivanti and Lansweeper agents are reported as OK / WARN / FAIL with version and reason (stopped, start type, driver, port, silent log, old version), by the fleet check and by the Extractor. `vmm agents -Problems`, `A` on a host, and the inventory columns.
 - **SQL Server updates:** `vmm fetch -Preview` shows the SP/CU each SQL instance needs; `vmm fetch` (or `F` on the staging screen) downloads each one once into `<share>\_Downloads`, checks Microsoft's signature, and copies it into the host folders, so staging and RDP users find it there. Needs `Install-Module dbatools -Scope CurrentUser` once. The Windows Server ISO stays a manual download.
 - **Next step per server (SQL or Windows):** `vmm path` (or `N` on a host) reads the last snapshot, Extractor results included, and shows the current Windows and SQL Server (instance, version, SP, edition, install language), the workflow position and the ordered path to 2019: SQL service pack first where the next Windows needs it, then each in-place hop with the ISO in the OS install language, then the latest SQL CU. Exact file names (`SQLServer2012SP4-KB4018073-x64-FRA.exe`, `Win_Server_2019_FR_FR.iso`); SQL that 2019 does not support is a blocker. `vmm path-report` (or `U` in Reports) writes the TXT + CSV for the manager e-mail.
@@ -248,6 +249,19 @@ alone). No folder, no log, no registry change, no service change, no network con
 alone: one that fails is listed (`Problem=`) and shown on the laptop as a snapshot gap; the rest still go.
 Staged files are checked by name only (no hashing of multi-GB images during a snapshot).
 
+**Windows error codes (always on, from 2.21.0).** When an in-place upgrade, a setup run or an update failed, the
+Extractor sends the Windows error code with what it means: `0xC1900101-0x4000D MOSETUP_E_SETUP_PLATFORM`, phase
+(`OOBE boot`), operation (`Migrate data`), where it was found (upgrade summary event 1001 `WinSetupDiag02`, Windows
+Update event 20, Setup event log, the error lines of `setuperr.log` / `setupact.log` / `CBS.log`, SetupDiag), the
+log line and the fix. The setup logs themselves (Panther, `$WINDOWS.~BT`, CBS) are **not** carried: only the lines
+that name a code, read from the end of each file. Optional: `vmm set -Name WinError.SetupLogLines -Value 20` adds
+that many error lines per log (`vmm winerror -Log`). `WinError.Days` (90) is how far back it looks. The terminal
+check reads the same two event summaries over WMI. On the laptop: `E` on a host, `vmm winerror` (all hosts),
+`vmm winerror -Code 0x800F0922` (one code), the host turns Warn, the `WindowsError` column of the daily report,
+one WARN line per code in the day log and `logs\errors.log`, and the failure ticket carries the code, phase,
+source, log line and fix. Codes are from Microsoft Learn: Windows upgrade error codes, Windows 10 upgrade resolution
+procedures, Windows Error Reporting (checked 2026-12-07).
+
 Keys after the snapshot: `Enter` close, `I` inventory columns, `R` read again, `F` finish.
 
 Run by hand instead of right-click: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\Desktop\VmmExtractor.ps1"`
@@ -357,6 +371,7 @@ Every UI action has a command. `vmm help` prints this list.
 | `vmm inbox` | Import every `VMM_*.vmm` result file from Desktop/Downloads (also at start and with `E`) |
 | `vmm stage` | Staging gate: share reachable, files present, hashes |
 | `vmm agents [-HostName a,b] [-Problems]` | Agent health and version per host (Qualys, CrowdStrike, Zabbix, Ivanti, Lansweeper) |
+| `vmm winerror [-HostName a,b] [-Log]` / `vmm winerror -Code 0xC1900101-0x4000D` | Windows error codes of failed upgrades, setup runs and updates per host: meaning, phase, operation, where found, log line, fix (read-only) |
 | `vmm inventory` | Server inventory: filled/missing per host; `-HostName x` all columns with source; `-Missing`; `-Export` CSV |
 | `vmm inventory-set` | Set a column by hand: `-HostName x[,y] -Field "Server Owner" -Value ".."` or `-Clear` |
 | `vmm helptext` | Ask for a help text change on GitHub: `-Field "<column>"` or `-Screen "<name>"` |

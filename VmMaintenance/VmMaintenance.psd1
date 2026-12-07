@@ -1,6 +1,6 @@
 @{
     RootModule           = 'VmMaintenance.psm1'
-    ModuleVersion        = '2.20.0'
+    ModuleVersion        = '2.21.0'
     GUID                 = '63eba97e-c6ef-4ccb-b686-dd907935872a'
     Author               = 'Kay'
     Description          = 'Fleet maintenance console for Windows servers and Azure VMs: parallel checks, time-window rules, staging gate, guided RDP steps, checkpoint snapshots, blocker reports, daily CSV/HTML export. Encrypted local store; no stored credentials.'
@@ -39,6 +39,7 @@
         'Get-VmmTimeWindow'
         'Get-VmmUpgradePath'
         'Get-VmmVpnStatus'
+        'Get-VmmWindowsError'
         'Import-VmmCollectorResult'
         'Import-VmmConfig'
         'Import-VmmFleet'

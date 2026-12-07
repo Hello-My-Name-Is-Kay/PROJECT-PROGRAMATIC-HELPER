@@ -40,6 +40,7 @@ function Invoke-VmmFleetCheck {
         Ports      = @(Get-VmmSetting 'Fleet.Ports' -Default @(135, 445, 3389, 5985))
         Routes     = @(Get-VmmSetting 'Fleet.Routes' -Default @('DCOM', 'WinRM', 'WinRM-SSL'))
         Licence    = [bool](Get-VmmSetting 'Fleet.WindowsLicence' -Default $true)
+        WinErrorDays = [int](Get-VmmSetting 'WinError.Days' -Default 90)
         AccessOnly = [bool]$AccessOnly
         Watch      = @(Get-VmmSetting 'Fleet.SoftwareWatch' -Default @('Microsoft SQL Server*'))
         Services   = $(try { Get-VmmInventoryServiceMap } catch { @{} })
@@ -67,6 +68,11 @@ function Invoke-VmmFleetCheck {
         # A failed terminal read never erases facts that an Extractor result brought in earlier
         $manual = $rec.Check -and $rec.Check.PSObject.Properties['Via'] -and $rec.Check.Via -and $rec.Check.Reachable -eq 'Yes'
         if ($route -eq 'None' -and $manual) { continue }
+        # Windows error codes from the host's events: validated and decoded here (same table as the Extractor)
+        if ($res.PSObject.Properties['WinErrors']) {
+            $res.WinErrors = @(@($res.WinErrors) | Where-Object { $_ } | ForEach-Object { ConvertTo-VmmWinError -Code $_.Code -Extend $_.Extend -Source $_.Source -At $_.At -Detail $_.Detail } | Where-Object { $_ })
+            if ($res.WinErrors.Count) { Write-VmmWinErrorLog -HostName $rec.Name -WinErrors $res.WinErrors -Via "terminal $route" }
+        }
         $rec.Check  = $res
         $rec.Health = Get-VmmHostHealth -Check $res
         if ($res.Platform) { $rec.Platform = $res.Platform }

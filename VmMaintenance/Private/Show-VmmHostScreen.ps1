@@ -30,6 +30,10 @@ function Show-VmmHostScreen {
         }
         if (-not $status -and $acc.Terminal -eq $false) { $status = "No terminal route: $($acc.Why)" }
         if (-not $status -and $null -eq $acc.Terminal) { $status = 'Press S: snapshot from the terminal first. Hands-on (X) only if that fails.' }
+        if (-not $status -and $c -and $c.PSObject.Properties['WinErrors'] -and @($c.WinErrors | Where-Object { $_ }).Count) {
+            $we = @($c.WinErrors | Where-Object { $_ })[0]
+            $status = "Windows error $($we.Full) $($we.Name)$(if ($we.Phase) { " - $($we.Phase)" }) (E for detail)"
+        }
         if (-not $status -and $c -and $c.PSObject.Properties['Problems'] -and $c.Problems) { $status = "Snapshot gaps: $($c.Problems)" }
         if (-not $status -and $c -and $c.PSObject.Properties['Agents'] -and $c.Agents) {
             $ab = @($c.Agents.PSObject.Properties | Where-Object { $_.Value.Status -ne 'OK' } | ForEach-Object { "$($_.Name) $($_.Value.Status)" })
@@ -39,8 +43,8 @@ function Show-VmmHostScreen {
         $open = @($rec.Blockers | Where-Object { -not $_.Resolved })
         if ($open) { $status = "Open blocker: $($open[-1].Step) - $($open[-1].Summary) (contact: $($open[-1].Contact))" }
         $r = Invoke-VmmListView -Title $facts -ColumnHeader ('   {0,-12} {1,-10} {2,-7} {3,-8} {4}' -f 'Step', 'Status', 'Mode', 'Allowed', 'Note') `
-             -Rows @($rows) -Selected $sel -Status $status -Hotkeys @('G', 'P', 'B', 'R', 'L', 'H', 'C', 'Y', 'X', 'I', 'A', 'S', 'T', 'W', 'N') `
-             -Help 'Enter run | W ticket: guided workflow | S snapshot (terminal first) | G guide | X extractor | Y confirm | P import result | B blocker | R resolve | L remote desktop | T stage by hand (RDP/RDM) | H hold | C check | I inventory | A agents | N next SQL/Windows step | Esc'
+             -Rows @($rows) -Selected $sel -Status $status -Hotkeys @('G', 'P', 'B', 'R', 'L', 'H', 'C', 'Y', 'X', 'I', 'A', 'S', 'T', 'W', 'N', 'E') `
+             -Help 'Enter run | W ticket: guided workflow | S snapshot (terminal first) | G guide | X extractor | Y confirm | P import result | B blocker | R resolve | L remote desktop | T stage by hand (RDP/RDM) | H hold | C check | I inventory | A agents | N next SQL/Windows step | E Windows errors | Esc'
         $sel = $r.Index; $status = ''
         $step = $steps[$r.Index].Name
         switch ($r.Action) {
@@ -70,6 +74,7 @@ function Show-VmmHostScreen {
             'I'     { Show-VmmInventoryScreen -HostName $HostName }
             'N'     { [void](Invoke-VmmTuiAction -Title "Upgrade path - $HostName" -Action { Get-VmmUpgradePath -HostName $HostName }) }
             'A'     { [void](Invoke-VmmTuiAction -Title "Agent health - $HostName" -Action { Get-VmmAgentHealth -HostName $HostName }) }
+            'E'     { [void](Invoke-VmmTuiAction -Title "Windows errors - $HostName" -Action { Get-VmmWindowsError -HostName $HostName -Log }) }
         }
     }
 }

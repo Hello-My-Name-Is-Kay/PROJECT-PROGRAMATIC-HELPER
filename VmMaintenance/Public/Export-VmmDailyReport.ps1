@@ -38,6 +38,8 @@ function Export-VmmDailyReport {
         $row['Policy'] = $pol.Scope
         $row['ManagementWarning'] = ($pol.Warnings -join ' | ')
         $row['ManagementNotified'] = $(if ($h.PSObject.Properties['PolicyNotice'] -and $h.PolicyNotice) { $h.PolicyNotice.Contact } elseif ($pol.Warnings) { 'NOT YET' } else { '' })
+        # Windows error codes from the host (newest first): code, name and phase, for the manager e-mail
+        $row['WindowsError'] = $(if ($c -and $c.PSObject.Properties['WinErrors']) { (@($c.WinErrors | Where-Object { $_ } | ForEach-Object { "$($_.Full) $($_.Name)$(if ($_.Phase) { " ($($_.Phase))" })" }) -join ' | ') } else { '' })
         $row['LastCheck'] = & $toZone $c.CheckedAt
         [pscustomobject]$row
     }

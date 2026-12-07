@@ -74,5 +74,12 @@ function Get-VmmErrorHint {
     foreach ($r in $rules) {
         if ($Message -match $r.P) { return [pscustomobject]@{ Cause = $r.C; Fix = $r.F } }
     }
+    # --- Windows error codes (setup, servicing, Windows Update): the same table as the Extractor
+    if ($Message -match '(?i)\b0x((?:C19|C18|800F|8024|8007|8009)[0-9A-F]{4,5})\b(?:\s*-\s*0x([0-9A-F]{1,5})\b)?' -and $Matches[1].Length -eq 8) {
+        try {
+            $i = Get-VmmWindowsErrorInfo -Code $Matches[1] -Extend "$($Matches[2])"
+            if ($i.Name) { return [pscustomobject]@{ Cause = "$($i.Full) $($i.Name): $($i.Text)$(if ($i.Phase) { " Phase: $($i.Phase), operation: $($i.Operation)." })"; Fix = $i.Hint } }
+        } catch { }
+    }
     $null
 }

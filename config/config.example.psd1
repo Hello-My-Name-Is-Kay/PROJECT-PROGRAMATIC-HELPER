@@ -238,6 +238,14 @@
         AllowSteps = $false      # $true = a per-host extractor (X on a host) also carries the workflow steps
     }
 
+    WinError = @{
+        # Windows error codes of a failed in-place upgrade, setup run or update (0xC1900101-0x4000D, 0x800F0922...)
+        # are ALWAYS read (terminal check: event summaries; Extractor: events + error lines of setuperr/setupact/CBS),
+        # with phase, source, log line and fix. The bulky setup logs themselves (Panther, $WINDOWS.~BT) are not.
+        Days          = 90       # how far back to look for those codes
+        SetupLogLines = 0        # Extractor: > 0 adds that many error lines per setup/CBS log (vmm winerror -Log); 0 = off
+    }
+
     # Feature flags: turn whole areas on or off without touching code
     Features = @{
         HostAgent = $true        # X on a host: export the agent .ps1 that runs on the remote host

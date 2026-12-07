@@ -1,0 +1,252 @@
+<#
+    Pester 5: Windows error codes of failed upgrades, setup runs and updates (0xC1900101-0x4000D, 0x800F0922...).
+    Host side (Get-WinErrorInfo, Get-WinUpgradeError in the Extractor and the Fallback, same text in both) with
+    mocked event logs and sample setup logs in a temp folder; laptop side (import, health, vmm winerror, ticket,
+    error hint, daily report column). No host, Azure, SQL or network is touched.
+    Run:
+        Invoke-Pester -Path .\tests\WinError.Tests.ps1 -Output Detailed
+#>
+
+BeforeAll {
+    $script:repo = Split-Path -Path $PSScriptRoot -Parent
+    $script:agentPath = Join-Path $script:repo 'VmMaintenance\Resources\VmmHostAgent.ps1'
+    $script:fbPath = Join-Path $script:repo 'VmMaintenance\Resources\Fallback\VmmFallback.ps1'
+    $script:agentText = [IO.File]::ReadAllText($script:agentPath)
+    $script:fbText = [IO.File]::ReadAllText($script:fbPath)
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:agentPath, [ref]$null, [ref]$null)
+    foreach ($n in 'Get-WinErrorInfo', 'Read-FileTail', 'Get-WinUpgradeError', 'ConvertTo-WinErrorLines', 'Protect-Text') {
+        $fn = $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true) | Select-Object -First 1
+        . ([scriptblock]::Create($fn.Extent.Text))
+    }
+    $script:Inv = [Globalization.CultureInfo]::InvariantCulture
+    $script:isWin = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows
+
+    $script:mod = Import-Module (Join-Path $script:repo 'VmMaintenance\VmMaintenance.psd1') -Force -PassThru
+    $script:root = Join-Path ([IO.Path]::GetTempPath()) ('vmm-winerr-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path (Join-Path $root 'data'), (Join-Path $root 'reports') -Force | Out-Null
+    InModuleScope VmMaintenance -Parameters @{ Root = $script:root; IsWin = $script:isWin } {
+        $script:SavedCfg = $script:VmmConfig
+        $script:VmmConfig = @{ Log = @{ ToFile = $false }; Paths = @{ DataDir = (Join-Path $Root 'data'); ReportDir = (Join-Path $Root 'reports') } }
+        if (-not $IsWin) {
+            function script:Protect-VmmDpapi { param([byte[]]$Bytes) return , $Bytes }
+            function script:Unprotect-VmmDpapi { param([byte[]]$Bytes, [string]$Source) return , $Bytes }
+        }
+    }
+    function script:New-Result([string]$Name, [string[]]$Extra) {
+        $text = (@("Name=$Name", 'OS=Microsoft Windows Server 2016 Standard', 'Lang=en-US', 'Version=10.0.14393', 'Build=14393', 'SP=0',
+                   'Manufacturer=Microsoft Corporation', 'Model=Virtual Machine', 'Platform=Hyper-V', 'CTotalGB=127', 'CFreeGB=60',
+                   'PendingReboot=No', 'Sql=', 'LastBoot=2026-11-01T06:00:00Z', 'ProductType=3', 'Mode=Snapshot') + $Extra) -join "`n"
+        'VMM1|' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text))
+    }
+}
+
+AfterAll {
+    InModuleScope VmMaintenance { Exit-VmmInstanceLock; $script:VmmConfig = $script:SavedCfg }
+    Remove-Item -LiteralPath $script:root -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Module VmMaintenance -ErrorAction SilentlyContinue
+}
+
+Describe 'Error table (host side)' {
+    It 'is the same text in the Extractor and the Fallback' {
+        $cut = { param($t) $b = $t.IndexOf('# VMM-WINERROR-BEGIN'); $e = $t.IndexOf('# VMM-WINERROR-END'); $b | Should -BeGreaterThan 0; $e | Should -BeGreaterThan $b; $t.Substring($b, $e - $b) }
+        (& $cut $script:fbText) | Should -BeExactly (& $cut $script:agentText)
+    }
+    It 'is outside the steps block, so a snapshot extractor keeps it' {
+        $script:agentText.IndexOf('# VMM-WINERROR-END') | Should -BeLessThan $script:agentText.IndexOf('# VMM-STEPS-BEGIN')
+    }
+    It 'decodes a rollback with its extend code: phase, operation and the specific fix' {
+        $i = Get-WinErrorInfo '0xC1900101' '0x4000D'
+        $i.Full | Should -Be '0xC1900101-0x4000D'
+        $i.Name | Should -Be 'MOSETUP_E_SETUP_PLATFORM'
+        $i.Family | Should -Be 'Windows setup'
+        $i.Phase | Should -Match '^OOBE boot'
+        $i.Operation | Should -Be 'Migrate data'
+        $i.Hint | Should -Match 'setupmem\.dmp'
+    }
+    It 'reads phase and operation of other extend codes' {
+        (Get-WinErrorInfo 'c1900101' '20017').Phase | Should -Match '^SafeOS'
+        (Get-WinErrorInfo 'c1900101' '20017').Operation | Should -Be 'Boot'
+        (Get-WinErrorInfo '0xC1900101' '0x30018').Operation | Should -Be 'Sysprep'
+        (Get-WinErrorInfo '0x8007042B' '0x4001E').Operation | Should -Be 'Pre-OOBE'
+    }
+    It 'names servicing, Windows Update and Win32 codes' {
+        (Get-WinErrorInfo '0x800F0922' '').Name | Should -Be 'CBS_E_INSTALLERS_FAILED'
+        (Get-WinErrorInfo '0x800F0922' '').Family | Should -Be 'Servicing (CBS)'
+        (Get-WinErrorInfo '0x8024402C' '').Family | Should -Be 'Windows Update'
+        (Get-WinErrorInfo '0xC1900208' '').Hint | Should -Match 'CompatData'
+        (Get-WinErrorInfo '0x80070057' '').Name | Should -Be 'WIN32_87'
+        (Get-WinErrorInfo '0x80070057' '').Family | Should -Be 'Windows (Win32)'
+    }
+    It 'gives nothing for text that is not a code' {
+        (Get-WinErrorInfo 'not a code' '').Code | Should -Be ''
+        (Get-WinErrorInfo 'not a code' '').Full | Should -Be ''
+    }
+    It 'every built-in text is ASCII' {
+        $script:agentText | Should -Not -Match '[^\x00-\x7E]'
+    }
+}
+
+Describe 'Reading the codes on the host' {
+    BeforeAll {
+        $script:fake = Join-Path ([IO.Path]::GetTempPath()) ('vmm-winerr-host-' + [guid]::NewGuid().ToString('N'))
+        $script:savedDrive = $env:SystemDrive; $script:savedRoot = $env:SystemRoot
+        New-Item -ItemType Directory -Force -Path (Join-Path $script:fake '$WINDOWS.~BT\Sources\Panther'), (Join-Path $script:fake 'Windows\Logs\CBS') | Out-Null
+        $now = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+        [IO.File]::WriteAllText((Join-Path $script:fake '$WINDOWS.~BT\Sources\Panther\setuperr.log'),
+            "$now, Error                 SP     Operation failed: Add [1] Apply Image. Error: 0x80070002`r`n$now, Error  MOUPG  CSetupManager::Execute(229): Result = 0xC1900101 - 0x4000D`r`n")
+        [IO.File]::WriteAllText((Join-Path $script:fake 'Windows\Logs\CBS\CBS.log'),
+            "$now, Info  CBS  noise 0x80070005`r`n$now, Error CBS  Failed to execute advanced installers [HRESULT = 0x800f0922 - CBS_E_INSTALLERS_FAILED]`r`n")
+        $env:SystemDrive = $script:fake; $env:SystemRoot = (Join-Path $script:fake 'Windows')
+        function script:Get-WinEvent {
+            param($FilterHashtable, $MaxEvents, $ErrorAction)
+            if ($FilterHashtable.LogName -eq 'Application') {
+                return [pscustomobject]@{ TimeCreated = (Get-Date).AddDays(-1); Properties = @()
+                    Message = "Fault bucket , type 0`r`nEvent Name: WinSetupDiag02`r`nResponse: Not available`r`n`r`nProblem signature:`r`nP1: 1`r`nP2: 5`r`nP3: 9`r`nP4: 1`r`nP5: 0xc1900101`r`nP6: 0x30018`r`nP7: 14393`r`nP8: `r`nP9: 17763`r`nP10: rs5_release" }
+            }
+            if ($FilterHashtable.LogName -eq 'System') {
+                return [pscustomobject]@{ TimeCreated = (Get-Date); Message = 'Installation Failure: Windows failed to install the following update with error 0x800F0922: 2026-11 Cumulative Update (KB5099999).'
+                    Properties = @([pscustomobject]@{ Value = '0x800f0922' }, [pscustomobject]@{ Value = '2026-11 Cumulative Update (KB5099999)' }) }
+            }
+            $e = New-Object System.Exception 'No events were found'
+            throw (New-Object System.Management.Automation.ErrorRecord($e, 'NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand', 'ObjectNotFound', $null))
+        }
+        $script:found = Get-WinUpgradeError 90 0
+        $script:foundLog = Get-WinUpgradeError 90 2
+    }
+    AfterAll {
+        Remove-Item Function:\Get-WinEvent -ErrorAction SilentlyContinue
+        $env:SystemDrive = $script:savedDrive; $env:SystemRoot = $script:savedRoot
+        Remove-Item -LiteralPath $script:fake -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    It 'reads the upgrade summary event: result code, extend code and builds' {
+        $e = @($script:found.Errors | Where-Object { $_.Extend -eq '0x30018' })
+        $e.Count | Should -Be 1
+        $e[0].Code | Should -Be '0xC1900101'
+        $e[0].Detail | Should -Match 'Failure, rollback, build 14393 to 17763'
+    }
+    It 'reads a Windows Update failure with the update title, and names CBS.log as a second place' {
+        $e = @($script:found.Errors | Where-Object { $_.Code -eq '0x800F0922' })
+        $e.Count | Should -Be 1
+        $e[0].Detail | Should -Match 'KB5099999'
+        $e[0].Source | Should -Match 'also CBS\.log'
+    }
+    It 'reads the error lines of setuperr.log (on Windows, where the paths exist)' -Skip:(-not $script:isWin) {
+        $e = @($script:found.Errors | Where-Object { $_.Extend -eq '0x4000D' })
+        $e.Count | Should -Be 1
+        $e[0].Source | Should -Match 'setuperr\.log'
+        @($script:found.Errors | Where-Object { $_.Code -eq '0x80070002' }).Count | Should -Be 1
+        @($script:found.Errors | Where-Object { $_.Code -eq '0x80070005' }).Count | Should -Be 0   # an Info line is not an error
+    }
+    It 'carries no log lines by default; only with SetupLogLines' {
+        @($script:found.Log).Count | Should -Be 0
+        if ($script:isWin) { @($script:foundLog.Log).Count | Should -BeGreaterThan 0 }
+    }
+    It 'writes WinError lines the laptop reads (Code|Extend|Source|At|Detail)' {
+        $l = @(ConvertTo-WinErrorLines $script:found)
+        @($l | Where-Object { $_ -like 'WinError=*' }).Count | Should -Be @($script:found.Errors).Count
+        foreach ($x in @($l | Where-Object { $_ -like 'WinError=*' })) { @($x.Substring(9) -split '\|').Count | Should -Be 5 }
+        @($l | Where-Object { $_ -like 'WinErrorLog=*' }).Count | Should -Be 0
+    }
+}
+
+Describe 'Fallback' {
+    BeforeAll {
+        $fa = [System.Management.Automation.Language.Parser]::ParseFile($script:fbPath, [ref]$null, [ref]$null)
+        foreach ($fn in $fa.EndBlock.Statements) { if ($fn -is [System.Management.Automation.Language.FunctionDefinitionAst]) { . ([scriptblock]::Create($fn.Extent.Text)) } }
+        $script:StepIds = @('Snapshot', 'Precheck', 'WindowsPatch', 'SqlPatch', 'SqlUpgrade', 'OsUpgrade', 'Disk', 'Postcheck', 'Finish')
+        $script:fbData = Read-Companion (Join-Path (Split-Path $script:fbPath) 'VmmFallback.psd1')
+    }
+    It 'the companion file turns the bulky logs off by default' {
+        $script:fbData.Settings.SetupLogLines | Should -Be 0
+        $script:fbData.Settings.CopySetupLogs | Should -BeFalse
+        $script:fbData.Settings.WinErrorDays | Should -BeGreaterThan 0
+        @(Test-Companion $script:fbData) | Should -BeNullOrEmpty
+    }
+    It 'refuses bad values for the new settings' {
+        $d = Read-Companion (Join-Path (Split-Path $script:fbPath) 'VmmFallback.psd1')
+        $d.Settings.SetupLogLines = 500; $d.Settings.CopySetupLogs = 'yes'; $d.Settings.WinErrorDays = 0
+        $p = (@(Test-Companion $d) -join "`n")
+        $p | Should -Match 'Settings\.SetupLogLines'
+        $p | Should -Match 'Settings\.CopySetupLogs'
+        $p | Should -Match 'Settings\.WinErrorDays'
+    }
+    It 'names the Windows error behind a setup exit code' {
+        (Get-NativeVerdict 'Windows setup' -1047526904).Message | Should -Match 'MOSETUP_E_COMPAT_INSTALLREQ_BLOCK'
+        (Get-NativeVerdict 'Windows setup' ([Convert]::ToInt32('C1900101', 16))).Message | Should -Match 'MOSETUP_E_SETUP_PLATFORM'
+        (Get-NativeVerdict 'wusa' 0).Message | Should -Be 'wusa: done'
+    }
+    It 'SetupLogLines: 0 unless set, 20 with -SetupLogs' {
+        $SetupLogs = $false; Get-SetupLogLines @{ SetupLogLines = 0 } | Should -Be 0
+        Get-SetupLogLines @{ SetupLogLines = 5 } | Should -Be 5
+        $SetupLogs = $true; Get-SetupLogLines @{ SetupLogLines = 0 } | Should -Be 20
+    }
+}
+
+Describe 'Laptop' {
+    BeforeAll {
+        & $script:mod { param($n) Import-VmmFleet -Name $n | Out-Null } @('WE-FAIL', 'WE-CLEAN')
+        $script:line = New-Result 'WE-FAIL' @(
+            'WinError=0xC1900101|0x4000D|setuperr.log ($WINDOWS.~BT\Sources\Panther)|2026-12-01T10:00:05Z|Error MOUPG CSetupManager::Execute(229): Result = 0xC1900101 - 0x4000D',
+            'WinError=0x800F0922||Windows Update (System event 20)|2026-12-04T08:00:00Z|Install failed: 2026-11 Cumulative Update (KB5099999)',
+            'WinError=not-a-code||evil|x|y',
+            'WinErrorNote=setuperr.log ($WINDOWS.~BT\Sources\Rollback): not readable without administrator rights',
+            'WinErrorLog=CBS.log (Windows\Logs\CBS): Error CBS Failed to execute advanced installers [HRESULT = 0x800f0922]')
+        & $script:mod { param($l) Import-VmmCollectorResult -Line $l } $script:line
+        & $script:mod { param($l) Import-VmmCollectorResult -Line $l } (New-Result 'WE-CLEAN' @())
+        $script:recs = & $script:mod { Read-VmmStore }
+        $script:fail = $script:recs.Hosts | Where-Object Name -eq 'WE-FAIL'
+        $script:clean = $script:recs.Hosts | Where-Object Name -eq 'WE-CLEAN'
+    }
+    It 'imports and decodes the codes, drops what is not a code' {
+        @($script:fail.Check.WinErrors).Count | Should -Be 2
+        $e = @($script:fail.Check.WinErrors | Where-Object Code -eq '0xC1900101')[0]
+        $e.Full | Should -Be '0xC1900101-0x4000D'
+        $e.Phase | Should -Match '^OOBE boot'
+        $e.Operation | Should -Be 'Migrate data'
+        $e.Source | Should -Match 'setuperr\.log'
+        $e.At | Should -Be '2026-12-01 10:00:05 UTC'
+        $script:fail.Check.WinErrorNotes | Should -Match 'administrator'
+        @($script:fail.Check.WinErrorLog).Count | Should -Be 1
+    }
+    It 'a host with a Windows error is Warn; a clean one stays OK' {
+        $script:fail.Health | Should -Be 'Warn'
+        $script:clean.Health | Should -Be 'OK'
+        @($script:clean.Check.WinErrors).Count | Should -Be 0
+    }
+    It 'vmm winerror lists them and decodes a single code' {
+        $rows = @(& $script:mod { Get-VmmWindowsError -PassThru })
+        @($rows | Where-Object Host -eq 'WE-FAIL').Count | Should -Be 2
+        @($rows | Where-Object Host -eq 'WE-CLEAN').Count | Should -Be 0
+        (& $script:mod { Get-VmmWindowsError -Code '0xC1900101-0x20017' -PassThru }).Phase | Should -Match '^SafeOS'
+        { & $script:mod { Get-VmmWindowsError -Code 'nope' } } | Should -Throw '*Not a Windows error code*'
+    }
+    It 'the error hint knows the codes (tickets and error messages use it)' {
+        $h = & $script:mod { Get-VmmErrorHint -Message 'Windows setup: exit code -1047526911 (0xC1900101)' }
+        $h.Cause | Should -Match 'MOSETUP_E_SETUP_PLATFORM'
+        (& $script:mod { Get-VmmErrorHint -Message 'update failed 0x800F0922' }).Fix | Should -Match 'System Reserved'
+    }
+    It 'the failure ticket carries the host''s Windows error with phase, source and fix' {
+        $t = & $script:mod { New-VmmFailureTicket -Message 'In-place upgrade failed and rolled back' -HostName 'WE-FAIL' -Step 'Upgrade' -NoClipboard 6>$null | Out-Null; Get-ChildItem (Get-VmmPath -Name Tickets) -Filter *.txt | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Raw }
+        $t | Should -Match 'Windows error'
+        $t | Should -Match '0xC1900101-0x4000D MOSETUP_E_SETUP_PLATFORM'
+        $t | Should -Match 'Phase: OOBE boot'
+        $t | Should -Match 'Suggested fix'
+        $t | Should -Match 'Subject: \[High\] Windows error fix needed'
+        $t | Should -Match 'Found: setuperr\.log .* at 2026-12-01 10:00:05 UTC'
+    }
+    It 'the daily report has a WindowsError column' {
+        $r = & $script:mod { Export-VmmDailyReport }
+        $csv = Import-Csv -LiteralPath $r.Csv
+        ($csv | Where-Object Host -eq 'WE-FAIL').WindowsError | Should -Match '0xC1900101-0x4000D'
+        ($csv | Where-Object Host -eq 'WE-CLEAN').WindowsError | Should -Be ''
+    }
+    It 'the extractor card carries the window and the log-lines switch (off by default)' {
+        $card = & $script:mod {
+            $f = Export-VmmHostAgent -Generic -NoClipboard -PassThru 6>$null
+            $t = [IO.File]::ReadAllText("$($f.FullName)")
+            if ($t -match "CardText = '([A-Za-z0-9+/=]+)'") { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) }
+        }
+        $card | Should -Match 'WinErrorDays=90'
+        $card | Should -Match 'SetupLogLines=0'
+    }
+}
