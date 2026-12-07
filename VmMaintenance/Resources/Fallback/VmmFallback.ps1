@@ -898,7 +898,14 @@ function Get-WinErrorCases($List) {
             $hl = Get-WinHumanLine $x.Detail
             $k = $x.Code + '|' + $x.Extend + '|' + ($hl -replace '^\S+ \S+ ', '')
             $src = "$($x.Source)"
-            if ($idx.ContainsKey($k)) { $o = $idx[$k]; $sn = ($src -split ' \(')[0]; if ($o.Source -notmatch [regex]::Escape($sn)) { $o.Source = $o.Source + ' (also ' + $sn + ')' }; continue }
+            if ($idx.ContainsKey($k)) {
+                # setuperr.log is named first whatever order the logs were read in
+                $o = $idx[$k]; $sn = ($src -split ' \(')[0]; $on = ($o.Source -split ' \(')[0]
+                if ($o.Source -notmatch [regex]::Escape($sn)) {
+                    if ($sn -eq 'setuperr.log' -and $o.Source -notmatch 'also ') { $o.Source = $src + ' (also ' + $on + ')' } else { $o.Source = $o.Source + ' (also ' + $sn + ')' }
+                }
+                continue
+            }
             $o = New-Object PSObject -Property @{ Code = $x.Code; Extend = $x.Extend; Source = $src; At = $x.At; Detail = $x.Detail; Line = $hl; Role = '' }
             $idx[$k] = $o; $ent += $o
         }
