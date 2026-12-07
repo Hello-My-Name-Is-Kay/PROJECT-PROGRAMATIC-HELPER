@@ -592,7 +592,7 @@ function Get-WinUpgradeError([int]$Days, [int]$LogLines) {
     try {
         $sd = Get-ItemProperty 'HKLM:\SYSTEM\Setup\SetupDiag\Results' -ErrorAction SilentlyContinue
         if ($sd) {
-            $txt = @($sd.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | ForEach-Object { $_.Name + '=' + $_.Value }) -join '; '
+            $txt = @($sd.PSObject.Properties | Where-Object { @('PSPath', 'PSParentPath', 'PSChildName', 'PSDrive', 'PSProvider') -notcontains $_.Name } | ForEach-Object { $_.Name + '=' + $_.Value }) -join '; '
             $hit = [regex]::Match($txt, $rx)
             if ($hit.Success) { & $add $hit.Groups[1].Value $hit.Groups[2].Value 'SetupDiag (registry)' $null $txt }
         }
