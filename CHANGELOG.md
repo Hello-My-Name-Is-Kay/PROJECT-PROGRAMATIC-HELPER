@@ -1,4 +1,4 @@
-<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.21.0 - 2026-12-07:4-38 | 2.20.0 - 2026-11-18:39-64 | 2.19.0 - 2026-11-18:65-128 | 2.18.1 - 2026-11-18:129-144 | 2.18.0 - 2026-11-18:145-165 | 2.17.1 - 2026-11-17:166-196 | 2.17.0 - 2026-11-16:197-227 | 2.16.0 - 2026-11-16:228-255 | 2.15.2 - 2026-11-16:256-270 | 2.15.1 - 2026-11-16:271-291 | 2.15.0 - 2026-11-16:292-349 | 2.14.0 - 2026-11-15:350-370 | 2.13.0 - 2026-11-15:371-400 | 2.12.0 - 2026-11-14:401-423 | 2.11.0 - 2026-11-14:424-442 | 2.10.0 - 2026-11-14:443-461 | 2.9.0 - 2026-11-14:462-474 | 2.8.0 - 2026-11-14:475-488 | 2.7.0 - 2026-11-14:489-506 | 2.6.0 - 2026-11-14:507-514 | 2.5.0 - 2026-11-14:515-527 | 2.4.0 - 2026-11-14:528-538 | 2.3.0 - 2026-11-14:539-553 | 2.2.1 - 2026-11-14:554-560 | 2.2.0 - 2026-11-14:561-568 | 2.1.0 - 2026-11-14:569-586 | 2.0.0 - 2026-11-14:587-592 | 1.0.0 - 2026-11-14:593-598 -->
+<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.21.0 - 2026-12-07:4-44 | 2.20.0 - 2026-11-18:45-70 | 2.19.0 - 2026-11-18:71-134 | 2.18.1 - 2026-11-18:135-150 | 2.18.0 - 2026-11-18:151-171 | 2.17.1 - 2026-11-17:172-202 | 2.17.0 - 2026-11-16:203-233 | 2.16.0 - 2026-11-16:234-261 | 2.15.2 - 2026-11-16:262-276 | 2.15.1 - 2026-11-16:277-297 | 2.15.0 - 2026-11-16:298-355 | 2.14.0 - 2026-11-15:356-376 | 2.13.0 - 2026-11-15:377-406 | 2.12.0 - 2026-11-14:407-429 | 2.11.0 - 2026-11-14:430-448 | 2.10.0 - 2026-11-14:449-467 | 2.9.0 - 2026-11-14:468-480 | 2.8.0 - 2026-11-14:481-494 | 2.7.0 - 2026-11-14:495-512 | 2.6.0 - 2026-11-14:513-520 | 2.5.0 - 2026-11-14:521-533 | 2.4.0 - 2026-11-14:534-544 | 2.3.0 - 2026-11-14:545-559 | 2.2.1 - 2026-11-14:560-566 | 2.2.0 - 2026-11-14:567-574 | 2.1.0 - 2026-11-14:575-592 | 2.0.0 - 2026-11-14:593-598 | 1.0.0 - 2026-11-14:599-604 -->
 # Changelog
 
 ## 2.21.0 - 2026-12-07
@@ -32,7 +32,13 @@ setup logs are optional. Still **alpha**. Rebuild the Extractor with `vmm extrac
 - **Fallback:** a failed OS upgrade or compatibility scan names the code behind the exit code
   (`exit code -1047526904 (0xC1900208) MOSETUP_E_COMPAT_INSTALLREQ_BLOCK: ...`), reads the codes at once, shows
   them and logs them; the snapshot shows and saves them. Companion file checks the three new settings.
-- **Tests:** `tests/WinError.Tests.ps1` (table same in both scripts, decoding, mocked event logs and sample setup
+- **New standalone host scan `Resources\WinError\VmmWinErrorScan.ps1`** (read-only, one file, PS 2.0 to 7): the latest
+  Windows upgrade/setup/update errors of the host on screen (code, name, meaning, phase, operation, source, time,
+  log line, fix) and in `C:\Temp\VmmWinError\VMMWINERR_<HOST>_<time>.txt` + `.csv` for the failure report.
+  `-Days` (90), `-LogLines` (0), `-OutDir` (under `C:\Temp`), `-NoFile`, `-NoColor`; exit 0 none, 1 found, 2 usage,
+  3 failed.
+- **Tests:** `tests/WinError.Tests.ps1` (table same in all three scripts, the scan script's syntax, read-only rule,
+  exit codes and report files, decoding, mocked event logs and sample setup
   logs, Fallback settings and exit codes, import, health, `vmm winerror`, error hint, ticket, daily report column,
   extractor card).
 
