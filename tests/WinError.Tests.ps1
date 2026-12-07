@@ -16,7 +16,7 @@ BeforeAll {
     $script:scanPath = Join-Path $script:repo 'VmMaintenance\Resources\WinError\VmmWinErrorScan.ps1'
     $script:scanText = [IO.File]::ReadAllText($script:scanPath)
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:agentPath, [ref]$null, [ref]$null)
-    foreach ($n in 'Get-WinErrorInfo', 'Read-FileTail', 'Get-WinUpgradeError', 'ConvertTo-WinErrorLines', 'Protect-Text') {
+    foreach ($n in 'Get-WinErrorInfo', 'Get-WinRootCause', 'Read-FileTail', 'Get-WinUpgradeError', 'ConvertTo-WinErrorLines', 'Protect-Text') {
         $fn = $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true) | Select-Object -First 1
         . ([scriptblock]::Create($fn.Extent.Text))
     }
@@ -80,6 +80,53 @@ Describe 'Error table (host side)' {
         (Get-WinErrorInfo '0x80070057' '').Name | Should -Be 'WIN32_87'
         (Get-WinErrorInfo '0x80070057' '').Family | Should -Be 'Windows (Win32)'
     }
+    It 'reads a bare Win32 code (0x0000001F) as its HRESULT and keeps the code as found' {
+        $i = Get-WinErrorInfo '0x0000001F' ''
+        $i.Code | Should -Be '0x0000001F'
+        $i.Name | Should -Be 'ERROR_GEN_FAILURE (Win32)'
+        $i.Family | Should -Be 'Windows (Win32)'
+        (Get-WinErrorInfo '0x00000005' '').Name | Should -Be 'E_ACCESSDENIED (Win32)'
+        (Get-WinErrorInfo '0x00000004' '').Name | Should -Match '^ERROR_TOO_MANY_OPEN_FILES'
+    }
+    It 'names the setup cancel and download codes seen after a rollback' {
+        (Get-WinErrorInfo '0xC1900110' '').Name | Should -Be 'MOSETUP_E_EULA_CANCEL'
+        (Get-WinErrorInfo '0xC1900110' '').Hint | Should -Match 'consequence'
+        (Get-WinErrorInfo '0xC1800104' '').Name | Should -Be 'SETUP_DOWNLOAD_TASK_CANCELLED'
+        (Get-WinErrorInfo '0xC1900107' '').Name | Should -Not -Be ''
+    }
+    It 'takes phase and operation from the log when there is no extend code' {
+        $i = Get-WinErrorInfo '0x0000001F' '' 'setuperr.log (Panther\NewOs)' 'Error SP CMigApply::DoMigApply: Cannot apply user data [0x0000001F]'
+        $i.Phase | Should -Match '^First boot.* or OOBE boot.*\(from the log\)$'   # data is applied in the new Windows
+        $i.Operation | Should -Be 'Migrate data (from the log)'
+        (Get-WinErrorInfo '0xC1900101' '' 'setuperr.log (Rollback)' 'Error SP Rollback failed').Phase | Should -Match '\(from the log\)$'
+        (Get-WinErrorInfo '0xC1800104' '' 'setupact.log' 'Error MOUPG CDlpTask::Cancel(1234): Result = 0xC1800104').Operation | Should -Be 'Download updates (from the log)'
+        (Get-WinErrorInfo '0xC1900101' '0x4000D' 'setuperr.log (Rollback)' 'x').Phase | Should -Match '^OOBE boot'   # the extend code wins
+    }
+    It 'decodes gle= on the log line' {
+        (Get-WinErrorInfo '0x80070004' '' 'setuperr.log' 'Error SP Apply failed [gle=0x00000005]').Gle | Should -Match '^0x00000005 \(Win32 5'
+        (Get-WinErrorInfo '0x80070004' '' 'setuperr.log' 'no gle here').Gle | Should -Be ''
+    }
+    It 'names a broken user profile in MigApply as the probable cause; rollback and cancel codes are consequences' {
+        $t0 = [DateTime]'2026-12-01T10:00:00'
+        $at = { param([int]$m) $t0.AddMinutes($m).ToString('yyyy-MM-ddTHH:mm:ssZ') }
+        $sid = 'S-1-5-21-1000-1000-1000-1001'
+        $list = @(
+            (New-Object PSObject -Property @{ Code = '0xC1900101'; Extend = ''; Source = 'setuperr.log (Rollback)'; At = (& $at 30); Detail = 'Error SP Rollback started 0xC1900101' }),
+            (New-Object PSObject -Property @{ Code = '0x80070004'; Extend = ''; Source = 'setuperr.log (Panther\NewOs)'; At = (& $at 1); Detail = 'Error SP Operation failed: Apply migration data. Error: 0x80070004' }),
+            (New-Object PSObject -Property @{ Code = '0x0000001F'; Extend = ''; Source = 'setuperr.log (Panther\NewOs)'; At = (& $at 0); Detail = ('Error MIG CMigApply::DoApply: Can''t switch to requested user context: ' + $sid + '. [0x0000001F]') }),
+            (New-Object PSObject -Property @{ Code = '0xC1900110'; Extend = ''; Source = 'setupact.log'; At = (& $at 40); Detail = 'Error MOUPG Result = 0xC1900110' }),
+            (New-Object PSObject -Property @{ Code = '0x800F0805'; Extend = ''; Source = 'CBS.log'; At = (& $at -5); Detail = 'Error CBS failed [HRESULT = 0x800f0805]' }),
+            (New-Object PSObject -Property @{ Code = '0x80070070'; Extend = ''; Source = 'setuperr.log'; At = '2026-10-01T10:00:00Z'; Detail = 'Error SP not enough space, older attempt' })
+        )
+        $c = Get-WinRootCause $list
+        $c.Code | Should -Be '0x0000001F'
+        $c.Why | Should -Match 'user profile'
+        $c.Why | Should -Match ([regex]::Escape($sid))
+        $c.Fix | Should -Match 'ProfileList'
+        $c.Fix | Should -Match '\$WINDOWS\.~BT'
+        $c.Operation | Should -Be 'Migrate data (from the log)'
+        Get-WinRootCause @($list[0], $list[3]) | Should -BeNullOrEmpty   # only consequences: no cause named
+    }
     It 'gives nothing for text that is not a code' {
         (Get-WinErrorInfo 'not a code' '').Code | Should -Be ''
         (Get-WinErrorInfo 'not a code' '').Full | Should -Be ''
@@ -96,9 +143,9 @@ Describe 'Reading the codes on the host' {
         New-Item -ItemType Directory -Force -Path (Join-Path $script:fake '$WINDOWS.~BT\Sources\Panther'), (Join-Path $script:fake 'Windows\Logs\CBS') | Out-Null
         $now = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
         [IO.File]::WriteAllText((Join-Path $script:fake '$WINDOWS.~BT\Sources\Panther\setuperr.log'),
-            "$now, Error                 SP     Operation failed: Add [1] Apply Image. Error: 0x80070002`r`n$now, Error  MOUPG  CSetupManager::Execute(229): Result = 0xC1900101 - 0x4000D`r`n")
+            "$now, Error                 SP     Operation failed: Add [1] Apply Image. $('x' * 300) Error: 0x80070002`r`n$now, Error                 MIG    CMigApply: Can't switch to requested user context: S-1-5-21-1000-1000-1000-1001. [0x0000001F]`r`n$now, Error                 SP     Apply failed. Error: 0x8007001F`r`n$now, Error  MOUPG  CSetupManager::Execute(229): Result = 0xC1900101 - 0x4000D`r`n")
         [IO.File]::WriteAllText((Join-Path $script:fake 'Windows\Logs\CBS\CBS.log'),
-            "$now, Info  CBS  noise 0x80070005`r`n$now, Error CBS  Failed to execute advanced installers [HRESULT = 0x800f0922 - CBS_E_INSTALLERS_FAILED]`r`n")
+            "$now, Info  CBS  noise 0x80070005`r`n$now, Info                  CBS    Failed to OpenPackage [HRESULT = 0x800f0805 - CBS_E_INVALID_PACKAGE]`r`n$now, Error CBS  Failed to execute advanced installers [HRESULT = 0x800f0922 - CBS_E_INSTALLERS_FAILED]`r`n")
         $env:SystemDrive = $script:fake; $env:SystemRoot = (Join-Path $script:fake 'Windows')
         function script:Get-WinEvent {
             param($FilterHashtable, $MaxEvents, $ErrorAction)
@@ -139,6 +186,15 @@ Describe 'Reading the codes on the host' {
         $e[0].Source | Should -Match 'setuperr\.log'
         @($script:found.Errors | Where-Object { $_.Code -eq '0x80070002' }).Count | Should -Be 1
         @($script:found.Errors | Where-Object { $_.Code -eq '0x80070005' }).Count | Should -Be 0   # an Info line is not an error
+        @($script:found.Errors | Where-Object { $_.Code -eq '0x800F0805' }).Count | Should -Be 0   # 'Failed' on a CBS Info line is not an error
+        @($script:found.Errors | Where-Object { ($_.Code -replace '^0x0000', '0x8007') -eq '0x8007001F' }).Count | Should -Be 1   # 0x1F and 0x8007001F once
+        $script:found.Cause.Code | Should -Be '0x0000001F'
+        $script:found.Cause.Why | Should -Match 'user profile'
+        @(ConvertTo-WinErrorLines $script:found | Where-Object { $_ -like 'WinErrorCause=0x0000001F|*' }).Count | Should -Be 1
+    }
+    It 'keeps the code of a long log line instead of cutting it off' -Skip:(-not $script:isWin) {
+        $e = @($script:found.Errors | Where-Object { $_.Code -eq '0x80070002' })
+        $e[0].Detail | Should -Match '0x80070002'
     }
     It 'carries no log lines by default; only with SetupLogLines' {
         @($script:found.Log).Count | Should -Be 0
@@ -288,7 +344,7 @@ Describe 'Standalone host scan (VmmWinErrorScan.ps1)' {
         @(0, 1) | Should -Contain $LASTEXITCODE
     }
     It 'writes a TXT and a CSV with code, meaning, phase, source, log line and fix' {
-        foreach ($fn in $script:scanAst.EndBlock.Statements) { if ($fn -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $fn.Name -in 'ConvertTo-ReportRows', 'Save-Report', 'Test-UnderTemp') { . ([scriptblock]::Create($fn.Extent.Text)) } }
+        foreach ($fn in $script:scanAst.EndBlock.Statements) { if ($fn -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $fn.Name -in 'Get-RowRole', 'ConvertTo-ReportRows', 'Save-Report', 'Test-UnderTemp') { . ([scriptblock]::Create($fn.Extent.Text)) } }
         $Days = 90; $ScanVersion = 'test'
         $found = New-Object PSObject -Property @{ Errors = @(New-Object PSObject -Property @{ Code = '0xC1900101'; Extend = '0x4000D'; Source = 'setuperr.log ($WINDOWS.~BT\Sources\Panther)'; At = '2026-12-01T10:00:05Z'; Detail = 'Result = 0xC1900101 - 0x4000D' }); Notes = @(); Log = @() }
         $h = New-Object PSObject -Property @{ Name = 'SCANTEST'; OS = 'Windows Server 2016'; Build = '14393' }
@@ -306,6 +362,31 @@ Describe 'Standalone host scan (VmmWinErrorScan.ps1)' {
         $csv[0].Operation | Should -Be 'Migrate data'
         Test-UnderTemp 'C:\Temp\VmmWinError' | Should -BeTrue
         Test-UnderTemp 'C:\Temp\..\Windows' | Should -BeFalse
+        $csv[0].PSObject.Properties.Name | Should -Contain 'Role'
+        $csv[0].PSObject.Properties.Name | Should -Contain 'ProbableCause'
+        $txt | Should -Match 'PROBABLE CAUSE: not clear'
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    It 'puts the probable cause at the top of the TXT and marks the rows in the CSV' {
+        foreach ($fn in $script:scanAst.EndBlock.Statements) { if ($fn -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $fn.Name -in 'Get-RowRole', 'ConvertTo-ReportRows', 'Save-Report') { . ([scriptblock]::Create($fn.Extent.Text)) } }
+        $Days = 90; $ScanVersion = 'test'
+        $err = @(
+            (New-Object PSObject -Property @{ Code = '0xC1900110'; Extend = ''; Source = 'setupact.log'; At = '2026-12-01T10:40:00Z'; Detail = 'Error MOUPG Result = 0xC1900110' }),
+            (New-Object PSObject -Property @{ Code = '0x0000001F'; Extend = ''; Source = 'setuperr.log (Panther\NewOs)'; At = '2026-12-01T10:00:00Z'; Detail = 'Error MIG CMigApply: Can''t switch to requested user context: S-1-5-21-1000-1000-1000-1001. [0x0000001F]' })
+        )
+        $found = New-Object PSObject -Property @{ Errors = $err; Notes = @(); Log = @(); Cause = (Get-WinRootCause $err) }
+        $h = New-Object PSObject -Property @{ Name = 'SCANTEST'; OS = 'Windows 10 Pro'; Build = '19045' }
+        $dir = Join-Path ([IO.Path]::GetTempPath()) ('vmm-scan-' + [guid]::NewGuid().ToString('N'))
+        $rows = @(ConvertTo-ReportRows $found $h '2026-12-07 12:00:00')
+        $base = Save-Report $rows $found $h '2026-12-07 12:00:00' $dir
+        $txt = [IO.File]::ReadAllText($base + '.txt')
+        $txt.IndexOf('PROBABLE CAUSE: 0x0000001F') | Should -BeLessThan $txt.IndexOf("`r`n1. ")
+        $txt.IndexOf('PROBABLE CAUSE: 0x0000001F') | Should -BeGreaterThan 0
+        $txt | Should -Match 'Fix:       Check HKLM'
+        $csv = @(Import-Csv -LiteralPath ($base + '.csv'))
+        @($csv | Where-Object { $_.Role -eq 'Probable cause' }).Code | Should -Be '0x0000001F'
+        @($csv | Where-Object { $_.Code -eq '0xC1900110' }).Role | Should -Be 'Consequence'
+        $csv[0].ProbableCause | Should -Be '0x0000001F'
         Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
