@@ -1,7 +1,9 @@
 function Get-VmmStagingPackage {
     # What one host needs staged. Staging.Layout = 'Repository' (default):
-    #   1. OS image: Staging.OsMediaVersion in the host's install language, from the share root
-    #      (an in-place upgrade needs media in the same language as the installed OS);
+    #   1. OS image for the host's NEXT in-place hop (Staging.OsMediaVersion = Auto, the default: 2008 R2 gets
+    #      2012 R2, 2016 gets 2019, 2019 gets 2025, Windows 10 gets Windows 11) or the fixed version set there,
+    #      in the host's install language, from the share root (an in-place upgrade needs media in the same
+    #      language as the installed OS). Auto and no hop left (on target, excluded): no OS image;
     #   2. every file in the host's own folder <share>\<HOST>\ (or the Staging.HostFolders alias);
     #   3. extra fixed entries from Staging.Packages (AppliesTo = OS wildcard).
     # Layout 'Packages' = only (3), the behaviour before 2.3.
@@ -20,23 +22,31 @@ function Get-VmmStagingPackage {
 
     if ($layout -eq 'Repository' -and $Record) {
         if (-not $Inventory) { $Inventory = Get-VmmMediaInventory }
-        $ver = "$(Get-VmmSetting 'Staging.OsMediaVersion' -Default '2019')".ToUpper()
+        $ver = "$(Get-VmmSetting 'Staging.OsMediaVersion' -Default 'Auto')".ToUpper()
+        $what = "Windows Server $ver"
+        if ($ver -eq 'AUTO') {
+            $route = Get-VmmHostOsRoute -Record $Record
+            $ver = "$($route.NextMedia)".ToUpper()
+            $what = if ($route.NextName) { $route.NextName } else { '' }
+        }
         $raw = if ($Record.Check -and $Record.Check.PSObject.Properties['Lang'] -and $Record.Check.Lang) { $Record.Check.Lang }
                elseif ($Record.Baseline -and $Record.Baseline.PSObject.Properties['Lang']) { $Record.Baseline.Lang } else { '' }
         $lang = ConvertTo-VmmMediaLanguage $raw
         $have = (@($Inventory.Isos | Where-Object { $_.Version -eq $ver } | ForEach-Object { $_.Lang } | Sort-Object -Unique) -join ', ')
         if (-not $have) { $have = 'none' }
-        if (-not $lang) {
-            & $item "Windows Server $ver image" '' '' 'media repository' '*' 'OsMedia' '' `
-                "LANGUAGE UNKNOWN: run Check (or the host agent / collector) first. The Windows Server $ver image must match the host's install language (on the share for $ver`: $have)." $null
+        if (-not $ver) {
+            # Auto with no next hop (on target, newer, excluded client, OS not read yet): no OS image to stage
+        } elseif (-not $lang) {
+            & $item "$what image" '' '' 'media repository' '*' 'OsMedia' '' `
+                "LANGUAGE UNKNOWN: run Check (or the host agent / collector) first. The $what image must match the host's install language (on the share for $ver`: $have)." $null
         } else {
             $iso = @($Inventory.Isos | Where-Object { $_.Version -eq $ver -and $_.Lang -eq $lang }) | Select-Object -First 1
             if ($iso) {
                 & $item $iso.Name $iso.Name $iso.Sha256 'media repository' '*' 'OsMedia' $iso.Name $null $null
             } else {
-                $expect = 'Win_Server_{0}_{1}.iso' -f $ver, $lang.Replace('-', '_')
+                $expect = if ($ver -match '^\d{4}') { 'Win_Server_{0}_{1}.iso' -f $ver, $lang.Replace('-', '_') } else { 'Win_{0}_{1}.iso' -f $ver, $lang.Replace('-', '_') }
                 & $item $expect $expect '' 'media repository' '*' 'OsMedia' $expect `
-                    "MISSING: no Windows Server $ver image in $lang. Download it and save it as $(Join-Path $Inventory.Share $expect) (on the share for $ver`: $have)." $null
+                    "MISSING: no $what image in $lang. Download it and save it as $(Join-Path $Inventory.Share $expect) (on the share for $ver`: $have)." $null
             }
         }
 

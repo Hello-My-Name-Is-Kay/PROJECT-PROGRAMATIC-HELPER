@@ -1,4 +1,4 @@
-<!-- SUMMARY: VmmFallback.ps1, the standalone last fallback on a host (no vmm, no laptop key, no network): files, how to run, steps with run/guidance-only/stage, rules, exit codes, result file, companion .psd1, tests. SECTIONS: Run it:17-39 | Steps:40-66 | Rules same as vmm:67-82 | Exit codes:83-100 | Result file:101-118 | Companion file:119-133 | Tests:134-142 -->
+<!-- SUMMARY: VmmFallback.ps1, the standalone last fallback on a host (no vmm, no laptop key, no network): files, how to run, steps with run/guidance-only/stage, rules, exit codes, result file, companion .psd1, tests. SECTIONS: Run it:17-39 | Steps:40-66 | Rules same as vmm:67-84 | Exit codes:85-102 | Result file:103-120 | Companion file:121-135 | Tests:136-144 -->
 # Last fallback: VmmFallback.ps1 on a host
 
 `VmmFallback.ps1` is the **last fallback**. Use it on a host when nothing else works: vmm cannot reach the host, and
@@ -33,7 +33,7 @@ some reads fail and every change is refused (exit 10).
 | `-Step <Id> -Action Stage` | Copy that step's media into the work folder (allowed in business hours) |
 | `-Instance <name>` | SQL instance for SqlPatch / SqlUpgrade (`MSSQLSERVER` = default instance) |
 | `-DataFile`, `-WorkDir`, `-MediaDir` | Companion file, work folder (must be under `C:\Temp`), media folder |
-| `-Order "<reason>"` | Allows patching a client OS (Windows 10/11); at least 10 characters, logged. Never allows an OS upgrade of a client |
+| `-Order "<reason>"` | Allows patching a client OS outside the policy (Windows 7 and older); at least 10 characters, logged. Never allows an OS upgrade of such a client |
 | `-SetupLogs` | Also keep the bulky setup logs for this run: copies setuperr/setupact (Panther, Rollback), CompatData*.xml and CBS.log into `<WorkDir>\SetupLogs_<time>` and adds 20 error lines per log to the result. Off by default |
 | `-NoColor`, `-Help` | Plain output; usage |
 
@@ -66,7 +66,9 @@ maintenance window.
 
 ## Rules (same as vmm)
 
-- Goal OS: Windows Server 2019. Already there: patch only. Newer (2022, 2025): never downgraded, patch only.
+- Goal OS (policy of 2026-12-09): Windows Server 2025, one hop at a time with 2019 as a milestone (`MilestoneOs`);
+  Windows 8 / 8.1 / 10 to Windows 11 Enterprise. Already there: patch only. SQL is judged against the coming hop
+  (`OnMilestone` up to 2019, `OnTarget` for 2025).
 - Client OS (Windows 10/11): not touched without `-Order`. Even then: no OS upgrade.
 - Warnings for Server 2008 (not R2), physical machines, domain controllers, clusters and Exchange.
 - Mon-Fri 08:00-17:00 Lisbon (`Settings.TimeZoneId`, `BusinessDays`, `BusinessStart`, `BusinessEnd`, `Holidays`):

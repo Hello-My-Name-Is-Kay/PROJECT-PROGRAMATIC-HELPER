@@ -1,4 +1,4 @@
-<!-- SUMMARY: VmMaintenance guide for management: purpose, enforced rules, credentials, data protection, logging, RDP fallback, status/limits. SECTIONS: What it is:7-34 | Rules built into the tool:35-48 | Credentials:49-65 | Where the data is and how it:66-81 | Logging and accountability:82-90 | When the network route fails:91-101 | Status and known limitations:102-116 | Who to ask:117-122 -->
+<!-- SUMMARY: VmMaintenance guide for management: purpose, enforced rules, credentials, data protection, logging, RDP fallback, status/limits. SECTIONS: What it is:7-35 | Rules built into the tool:36-49 | Credentials:50-66 | Where the data is and how it:67-82 | Logging and accountability:83-91 | When the network route fails:92-102 | Status and known limitations:103-117 | Who to ask:118-124 -->
 # VmMaintenance - guide for management
 
 A two-page overview of what this tool is, what it is allowed to do, and how it protects company data.
@@ -7,7 +7,8 @@ Technical detail is in the [README](../README.md) and the other files in `docs\`
 ## What it is
 
 `vmm` is a PowerShell tool that one engineer runs on their own Windows laptop to prepare a fleet of Windows
-servers and Azure VMs for an in-place upgrade to **Windows Server 2019**. It does not replace any company
+servers and Azure VMs for in-place upgrades: servers to **Windows Server 2025** (one supported step at a time,
+with Windows Server 2019 as a milestone), Windows 8 / 8.1 / 10 machines to **Windows 11 Enterprise**. It does not replace any company
 system; it organises the work, checks every server the same way, and keeps a record of what was done.
 
 It has two parts:
@@ -38,7 +39,7 @@ These are enforced by the code, not left to the operator's memory.
 
 | Rule | How it is enforced |
 |---|---|
-| Target is Windows Server 2019 | Every server is classified by its OS; the plan only leads towards 2019 |
+| Target is Windows Server 2025 (2019 milestone), Windows 11 Enterprise for clients | Every machine is classified by its OS; the plan leads one supported step at a time towards the target (policy of 2026-12-09) |
 | Client operating systems (Windows 10/11) are not touched | Refused unless an explicit order is recorded for that machine (`vmm order`, with a written reason of at least 10 characters, logged) |
 | Windows Server 2008 (not R2) and physical machines | Not worked on silently: the tool produces a note for management (`vmm policy -Notice`). 2008 R2 is supported |
 | Business hours, Mon-Fri 08:00-17:00 Lisbon time | Only read-only checks and copying files into `C:\Temp` are allowed. Any changing step is blocked. An override needs the word `OVERRIDE` typed plus a written reason; it is logged |
@@ -101,7 +102,7 @@ encrypted data and the reports.
 
 ## Status and known limitations
 
-- **Version 2.24.0, alpha.** The tool has passed its automated tests (about 350 offline checks and 140 unit
+- **Version 2.25.0, alpha.** The tool has passed its automated tests (about 350 offline checks and 140 unit
   tests) on Windows PowerShell 5.1 and PowerShell 7 on GitHub's Windows machines. 2.15.0 checked how every
   command ends: an unfinished or failed job is reported as failed, and a disk expansion that stops half way puts
   the servers back in their power state.

@@ -22,8 +22,8 @@ function Export-VmmUpgradePathReport {
     $dir = Join-Path (Get-VmmPath -Name Reports) 'UpgradePath'
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $base = Join-Path $dir "UpgradePath_$stamp"
-    $target = "$(Get-VmmSetting 'Policy.TargetOs' -Default '*Server 2019*')".Trim('*').Trim()
-    if ($target -notlike 'Windows*') { $target = "Windows $target" }
+    $pt = Get-VmmPolicyTarget
+    $target = "$($pt.ServerName) on every server ($(if ($pt.Milestones.Count) { "through $(($pt.Milestones | ForEach-Object { $_ -replace 'R2$', ' R2' }) -join ', '), " })one supported in-place hop at a time) and $($pt.ClientName) on every Windows 8 / 8.1 / 10 machine"
 
     $first = { param($p) $f = @($p.Steps | Where-Object Kind -ne 'None')[0]; if ($f) { $f.Kind } else { 'None' } }
     $mgr = Get-VmmSetting 'Reports.ManagerName' -Default ''
@@ -32,11 +32,11 @@ function Export-VmmUpgradePathReport {
     $lines.Add('')
     $lines.Add("Hello$(if ($mgr) { " $mgr" }),")
     $lines.Add('')
-    $lines.Add("Goal: $target on every server. Below, per server: current Windows and SQL Server, where it is in the workflow,")
+    $lines.Add("Goal: $target. Below, per machine: current Windows and SQL Server, where it is in the workflow,")
     $lines.Add('and the next step (SQL service pack first where Windows needs it, then the Windows in-place upgrade in the')
     $lines.Add('server''s own install language, then the latest SQL cumulative update).')
     $lines.Add('')
-    $label = @{ Management = 'warn management'; Blocker = 'SQL blocker'; Restart = 'restart'; SqlServicePack = 'SQL service pack'; WindowsUpgrade = 'Windows upgrade'; SqlCumulativeUpdate = 'SQL CU'; Snapshot = 'snapshot needed'; None = 'nothing to do' }
+    $label = @{ Prereq = 'Windows 10 update first'; Check = 'check by hand'; EditionChange = 'edition change'; Management = 'warn management'; Blocker = 'blocker'; SqlUpgrade = 'SQL upgrade before a later hop'; Restart = 'restart'; SqlServicePack = 'SQL service pack'; WindowsUpgrade = 'Windows upgrade'; SqlCumulativeUpdate = 'SQL CU'; Snapshot = 'snapshot needed'; None = 'nothing to do' }
     $byKind = @($paths | ForEach-Object { & $first $_ } | Group-Object | Sort-Object Count -Descending | ForEach-Object { "$($label[$_.Name]): $($_.Count)" })
     $lines.Add("Servers: $($paths.Count) | next step: $($byKind -join ', ')")
     $lines.Add('')

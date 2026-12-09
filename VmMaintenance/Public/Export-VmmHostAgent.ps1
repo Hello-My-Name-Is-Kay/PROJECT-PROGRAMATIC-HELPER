@@ -65,8 +65,11 @@ function Export-VmmHostAgent {
     $lines.Add('OkGB=' + ([string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0}', (Get-VmmSetting 'Lansweeper.OkGB' -Default 40))))
     $lines.Add('CriticalGB=' + ([string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0}', (Get-VmmSetting 'Lansweeper.CriticalGB' -Default 32))))
     $lines.Add('TargetFolder=' + (Get-VmmSetting 'Staging.TargetFolder' -Default 'C:\Temp'))
-    $lines.Add('ExpectedOs=' + (& $flat (Get-VmmSetting 'Upgrade.ExpectedOs' -Default '*Server 2019*')))
-    $lines.Add('TargetOs=' + (Get-VmmSetting 'Policy.TargetOs' -Default '*Server 2019*'))
+    $pt = Get-VmmPolicyTarget
+    $lines.Add('ExpectedOs=' + (& $flat (Get-VmmSetting 'Upgrade.ExpectedOs' -Default '')))   # per host below (next hop)
+    $lines.Add('TargetOs=' + $pt.ServerTarget)
+    $lines.Add('ClientTargetOs=' + $pt.ClientTarget)
+    $lines.Add('ClientEdition=' + $pt.ClientEdition)
     $lines.Add('PublicKey=' + $pub)
     $lines.Add('Licence=' + [bool](Get-VmmSetting 'Fleet.WindowsLicence' -Default $true))
     # Windows error codes are always read; SetupLogLines > 0 adds error lines from the setup/CBS logs (off by default)
@@ -104,6 +107,7 @@ function Export-VmmHostAgent {
         $lines.Add('PolicyScope=' + $pol.Scope)
         $lines.Add('PolicyWhy=' + (& $flat $pol.Why))
         $lines.Add('PolicyWarnings=' + (& $flat ($pol.Warnings -join ' / ')))
+        $lines.Add('ExpectedOs=' + (& $flat (Get-VmmExpectedOs -Record $rec)))   # this host's next hop (Verify)
         foreach ($p in $(if ($withSteps) { @($rec.Steps.PSObject.Properties) } else { @() })) {
             $lines.Add('Step.' + $p.Name + '=' + $p.Value.Status + '|' + $p.Value.At + '|' + (& $flat $p.Value.Note).Replace('|', '/'))
         }

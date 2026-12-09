@@ -123,11 +123,15 @@ Describe 'OS policy' {
         @{ os = 'Microsoft Windows Server 2012 Standard';      scope = 'InScope';         next = 'Windows Server 2016';    change = $true;  osup = $true }
         @{ os = 'Microsoft Windows Server 2012 R2 Standard';   scope = 'InScope';         next = 'Windows Server 2019';    change = $true;  osup = $true }
         @{ os = 'Microsoft Windows Server 2016 Datacenter';    scope = 'InScope';         next = 'Windows Server 2019';    change = $true;  osup = $true }
-        @{ os = 'Microsoft Windows Server 2019 Standard';      scope = 'AtTarget';        next = '';                       change = $true;  osup = $false }
-        @{ os = 'Microsoft Windows Server 2022 Standard';      scope = 'NewerThanTarget'; next = '';                       change = $true;  osup = $false }
+        @{ os = 'Microsoft Windows Server 2019 Standard';      scope = 'InScope';         next = 'Windows Server 2025';    change = $true;  osup = $true }
+        @{ os = 'Microsoft Windows Server 2022 Standard';      scope = 'InScope';         next = 'Windows Server 2025';    change = $true;  osup = $true }
+        @{ os = 'Microsoft Windows Server 2025 Datacenter';    scope = 'AtTarget';        next = '';                       change = $true;  osup = $false }
         @{ os = 'Microsoft Windows Server 2003 R2 Standard';   scope = 'Unsupported';     next = '';                       change = $false; osup = $false }
-        @{ os = 'Microsoft Windows 10 Enterprise';             scope = 'ClientOs';        next = $null;                    change = $false; osup = $false }
-        @{ os = 'Microsoft Windows 11 Pro';                    scope = 'ClientOs';        next = $null;                    change = $false; osup = $false }
+        @{ os = 'Microsoft Windows 10 Enterprise';             scope = 'InScope';         next = 'Windows 11';             change = $true;  osup = $true }
+        @{ os = 'Microsoft Windows 8.1 Pro';                   scope = 'InScope';         next = 'Windows 10';             change = $true;  osup = $true }
+        @{ os = 'Microsoft Windows 11 Pro';                    scope = 'InScope';         next = '';                       change = $true;  osup = $false }
+        @{ os = 'Microsoft Windows 11 Enterprise';             scope = 'AtTarget';        next = '';                       change = $true;  osup = $false }
+        @{ os = 'Microsoft Windows 7 Professional';            scope = 'ClientOs';        next = $null;                    change = $false; osup = $false }
         @{ os = 'Microsoft Windows Server 2030 Standard';      scope = 'Unknown';         next = $null;                    change = $false; osup = $false }
     ) {
         param($os, $scope, $next, $change, $osup)
@@ -137,8 +141,8 @@ Describe 'OS policy' {
         $p.OsUpgradeOk | Should -Be $osup
         if ($null -ne $next) { "$($p.Entry.Next)" | Should -Be $next }
     }
-    It 'a client OS with an order may be patched but never OS-upgraded' {
-        $p = Get-Policy (New-Facts 'Microsoft Windows 10 Pro') $script:Data 'Ticket 1234 approved by the owner'
+    It 'a client OS outside the policy with an order may be patched but never OS-upgraded' {
+        $p = Get-Policy (New-Facts 'Microsoft Windows 7 Professional') $script:Data 'Ticket 1234 approved by the owner'
         $p.Scope | Should -Be 'ClientOsOrdered'
         $p.ChangeOk | Should -BeTrue
         $p.OsUpgradeOk | Should -BeFalse
@@ -170,18 +174,21 @@ Describe 'SQL rules' {
         @{ v = '10.50.6000.34'; m = 10.5 }, @{ v = '10.0.6556.0'; m = 10 }, @{ v = '15.0.4355.3'; m = 15 }, @{ v = '9.00.5000'; m = 9 }
     ) { param($v, $m) Get-SqlMajor $v | Should -Be $m }
     It 'an unreadable version gives no major' { Get-SqlMajor 'unknown' | Should -BeNullOrEmpty }
-    It '<v> <l> on the target OS -> <want>' -TestCases @(
-        @{ v = '10.50.6000.34'; l = 'SP3'; want = 'UpgradeFirst' }
-        @{ v = '10.0.6000.29';  l = 'SP4'; want = 'UpgradeFirst' }
-        @{ v = '11.0.7001.0';   l = 'SP4'; want = 'OK' }
-        @{ v = '11.0.6020.0';   l = 'SP3'; want = 'PatchFirst' }
-        @{ v = '13.0.5026.0';   l = 'SP2'; want = 'PatchFirst' }
-        @{ v = '13.0.6300.2';   l = 'SP3'; want = 'OK' }
-        @{ v = '15.0.2000.5';   l = 'RTM'; want = 'OK' }
-        @{ v = '8.0.2039';      l = 'SP4'; want = 'Unknown' }
+    It '<v> <l> on <on> -> <want>' -TestCases @(
+        @{ v = '10.50.6000.34'; l = 'SP3'; on = 'Windows Server 2019'; want = 'UpgradeFirst' }
+        @{ v = '10.0.6000.29';  l = 'SP4'; on = 'Windows Server 2019'; want = 'UpgradeFirst' }
+        @{ v = '11.0.7001.0';   l = 'SP4'; on = 'Windows Server 2019'; want = 'OK' }
+        @{ v = '11.0.6020.0';   l = 'SP3'; on = 'Windows Server 2019'; want = 'PatchFirst' }
+        @{ v = '13.0.5026.0';   l = 'SP2'; on = 'Windows Server 2019'; want = 'PatchFirst' }
+        @{ v = '13.0.6300.2';   l = 'SP3'; on = 'Windows Server 2019'; want = 'OK' }
+        @{ v = '13.0.6300.2';   l = 'SP3'; on = 'Windows Server 2025'; want = 'UpgradeFirst' }
+        @{ v = '14.0.1000.169'; l = 'RTM'; on = 'Windows Server 2025'; want = 'UpgradeFirst' }
+        @{ v = '15.0.2000.5';   l = 'RTM'; on = 'Windows Server 2025'; want = 'OK' }
+        @{ v = '17.0.1000.7';   l = 'RTM'; on = 'Windows Server 2025'; want = 'OK' }
+        @{ v = '8.0.2039';      l = 'SP4'; on = 'Windows Server 2025'; want = 'Unknown' }
     ) {
-        param($v, $l, $want)
-        (Get-SqlVerdict ([pscustomobject]@{ Version = $v; Level = $l }) $script:Data).Verdict | Should -Be $want
+        param($v, $l, $on, $want)
+        (Get-SqlVerdict ([pscustomobject]@{ Version = $v; Level = $l }) $script:Data $on).Verdict | Should -Be $want
     }
     It 'upgrade options need the minimum level of the source version' {
         $o = Get-SqlUpgradeOption ([pscustomobject]@{ Version = '10.50.4000.0'; Level = 'SP2' }) $script:Data
@@ -240,12 +247,12 @@ Describe 'Change gate (policy 5, time window 3, administrator 10)' {
     }
     BeforeEach { $script:Policy = Get-Policy (New-Facts 'Microsoft Windows Server 2016 Standard') $script:Data '' }
     It 'all clear -> 0' { (Test-Gate 'x' -Window $script:Open -IsAdmin $true).Code | Should -Be 0 }
-    It 'client OS without order -> 5 (before the window and admin checks)' {
-        $script:Policy = Get-Policy (New-Facts 'Microsoft Windows 11 Pro') $script:Data ''
+    It 'client OS outside the policy without order -> 5 (before the window and admin checks)' {
+        $script:Policy = Get-Policy (New-Facts 'Microsoft Windows 7 Professional') $script:Data ''
         (Test-Gate 'x' -Window $script:Closed -IsAdmin $false).Code | Should -Be 5
     }
     It 'OS upgrade on the target OS -> 5, patching still 0' {
-        $script:Policy = Get-Policy (New-Facts 'Microsoft Windows Server 2019 Standard') $script:Data ''
+        $script:Policy = Get-Policy (New-Facts 'Microsoft Windows Server 2025 Datacenter') $script:Data ''
         (Test-Gate 'x' -OsUpgrade -Window $script:Open -IsAdmin $true).Code | Should -Be 5
         (Test-Gate 'x' -Window $script:Open -IsAdmin $true).Code | Should -Be 0
     }
@@ -279,7 +286,7 @@ Describe 'Result file and sanitizing' {
                        'SqlStaleBackup=MSSQLSERVER|db1|never', 'Policy.Scope=InScope', 'Policy.NextOs=Windows Server 2019', 'Problem=Event log System: access denied') {
             $l | Should -Contain $k
         }
-        ($l | Where-Object { $_ -like 'SqlInstance=*' }) | Should -Match '\|PatchFirst$'
+        ($l | Where-Object { $_ -like 'SqlInstance=*' }) | Should -Match '\|PatchFirst$'   # next hop 2016 -> 2019 (milestone): SQL 2016 needs SP3 there
         ($l -join "`n") | Should -Not -Match 'AppDb' -Because 'database names stay out of the unencrypted result file'
     }
     It 'masks secrets, product keys, IP addresses and e-mail addresses in log and Problem lines' {

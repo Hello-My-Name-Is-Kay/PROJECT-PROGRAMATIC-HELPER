@@ -14,7 +14,8 @@ function Get-VmmInventoryRow {
     $pol = Get-VmmHostPolicy -Record $Record
     $defs = @(Get-VmmWorkflowDefinition)
     $state = { param($n) $s = & $prop $Record.Steps $n; if ($s) { "$($s.Status)" } else { '' } }
-    $ver = "$(Get-VmmSetting 'Staging.OsMediaVersion' -Default '2019')"
+    $route = Get-VmmHostOsRoute -Record $Record -Policy $pol
+    $upTo = if ($route.NextName) { "$($route.NextName)$(if ($route.Hops.Count -gt 1) { " (hop 1 of $($route.Hops.Count) to $($pol.Target))" })" } elseif ($pol.Target) { $pol.Target } else { 'the target OS' }
 
     foreach ($f in $Catalog) {
         $val = ''; $origin = ''
@@ -41,7 +42,7 @@ function Get-VmmInventoryRow {
                         'ActionsToExecute' {
                             if (-not $pol.Workable) { "None: $($pol.Why)" }
                             else {
-                                $todo = @(foreach ($d in $defs) { if ((& $state $d.Name) -notin 'Success', 'NotNeeded') { if ($d.Name -eq 'Upgrade') { "Upgrade to Windows Server $ver" } else { $d.Name } } })
+                                $todo = @(foreach ($d in $defs) { if ((& $state $d.Name) -notin 'Success', 'NotNeeded') { if ($d.Name -eq 'Upgrade') { "Upgrade to $upTo" } else { $d.Name } } })
                                 if ($todo) { $todo -join ', ' } else { 'None: all steps done' }
                             }
                         }

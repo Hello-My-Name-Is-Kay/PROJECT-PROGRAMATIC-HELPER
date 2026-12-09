@@ -67,7 +67,7 @@ param(
     [string]$WorkDir = 'C:\Temp\VmmAgent'
 )
 
-$AgentVersion = '2.24.0'
+$AgentVersion = '2.25.0'
 $CardText = ''   # VMM-CARD (filled in by Export-VmmHostAgent on the laptop; empty = generic agent)
 
 $ErrorActionPreference = 'Stop'
@@ -116,8 +116,8 @@ function Read-Card {
         Host = ''; Generated = ''; ValidHours = '48'; TimeZoneId = 'GMT Standard Time'
         BusinessDays = 'Monday,Tuesday,Wednesday,Thursday,Friday'; BusinessStart = '08:00'; BusinessEnd = '17:00'
         OffHoursWeekdays = 'True'; Holidays = ''; OkGB = '40'; CriticalGB = '32'; TargetFolder = 'C:\Temp'
-        ExpectedOs = '*Server 2019*'; UpgradeCommand = ''; Share = ''; PublicKey = ''; Platform = ''; AzureVm = 'No'
-        TargetOs = '*Server 2019*'; PolicyScope = ''; PolicyWhy = ''; PolicyWarnings = ''
+        ExpectedOs = ''; UpgradeCommand = ''; Share = ''; PublicKey = ''; Platform = ''; AzureVm = 'No'
+        TargetOs = '*Server 2025*'; ClientTargetOs = '*Windows 11*'; ClientEdition = 'Enterprise'; PolicyScope = ''; PolicyWhy = ''; PolicyWarnings = ''
         Steps = @{}; Packages = @()
         Mode = 'Snapshot'   # 'Steps' only in a per-host extractor built with Extractor.AllowSteps
         Licence = 'True'    # 'False' = skip the Windows licence query (it wakes the Software Protection service)
@@ -1419,6 +1419,53 @@ function Get-InvProbe($Services, $Agents, $SkipLicence, $Build) {
             $out += 'Inv.' + $k + '=' + $v
         }
     }
+    # Windows 11 readiness (client OS only): the minimums Windows 11 setup checks. 'No (...)' = a hard fail,
+    # 'Check (...)' = could not be read here (TPM needs an elevated prompt; no appraiser data = CPU list not checked).
+    try {
+        $osw = & $wmi 'Win32_OperatingSystem'
+        if ("$($osw.ProductType)" -ne '1') { $out += 'Inv.Win11Ready=n/a (server)' }
+        else {
+            $miss = @(); $unk = @(); $have = @()
+            if ("$($osw.OSArchitecture)" -notlike '64*') { $miss += '32-bit Windows' }
+            try {
+                $ramGB = [math]::Round([double](& $wmi 'Win32_ComputerSystem').TotalPhysicalMemory / 1GB, 1)
+                if ($ramGB -lt 3.5) { $miss += ('RAM ' + $ramGB + ' GB') } else { $have += ('' + $ramGB + ' GB') }
+            } catch { $unk += 'RAM' }
+            try {
+                $cores = 0; foreach ($p in @(& $wmi 'Win32_Processor')) { $cores += [int]$p.NumberOfCores }
+                if ($cores -lt 2) { $miss += ('' + $cores + ' core') } else { $have += ('' + $cores + ' cores') }
+            } catch { $unk += 'CPU cores' }
+            try {
+                $cd = & $wmi 'Win32_LogicalDisk' "DeviceID='C:'"
+                $cg = [math]::Round([double]$cd.Size / 1GB, 0)
+                if ($cg -lt 64) { $miss += ('C: ' + $cg + ' GB') }
+            } catch { $unk += 'disk' }
+            $tpm = $null; $tpmErr = $false
+            try { $tpm = @(Get-WmiObject -Namespace 'root\cimv2\security\microsofttpm' -Class Win32_Tpm -ErrorAction Stop)[0] }
+            catch { try { $tpm = @(Get-CimInstance -Namespace 'root\cimv2\security\microsofttpm' -ClassName Win32_Tpm -ErrorAction Stop)[0] } catch { $tpmErr = $true } }
+            if ($tpm) {
+                $sv = ("$($tpm.SpecVersion)" -split ',')[0].Trim()
+                if ($sv -like '2.0*') { $have += 'TPM 2.0' } else { $miss += ('TPM ' + $sv) }
+            } elseif ($tpmErr) { $unk += 'TPM (read it as admin)' } else { $miss += 'no TPM' }
+            $sb = $null
+            try { $sb = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State' -ErrorAction Stop).UEFISecureBootEnabled } catch { }
+            if ($null -eq $sb) { $miss += 'no UEFI Secure Boot (legacy BIOS?)' }
+            elseif ("$sb" -eq '1') { $have += 'Secure Boot on' }
+            else { $have += 'UEFI, Secure Boot off (turn it on)' }
+            # The compatibility appraiser's verdict for the newest Windows 11 release it knows (CpuFms = CPU not supported)
+            $red = ''
+            try {
+                $ind = @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\TargetVersionUpgradeExperienceIndicators' -ErrorAction Stop | Sort-Object PSChildName)
+                foreach ($k in $ind) { $rv = (Get-ItemProperty $k.PSPath -ErrorAction SilentlyContinue).RedReason; if ($rv) { $red = "$rv" } }
+            } catch { }
+            if (-not $red) { $unk += 'CPU list (no appraiser data)' }
+            elseif ($red -match '(?i)cpu') { $miss += ('CPU not on the Windows 11 list (appraiser ' + $red + ')') }
+            elseif ($red -notmatch '(?i)^none$') { $have += ('appraiser ' + $red) }
+            if ($miss.Count) { $out += ('Inv.Win11Ready=No (' + ($miss -join ', ') + ')') }
+            elseif ($unk.Count) { $out += ('Inv.Win11Ready=Check (' + ($unk -join ', ') + '; ' + ($have -join ', ') + ')') }
+            else { $out += ('Inv.Win11Ready=Yes (' + ($have -join ', ') + ')') }
+        }
+    } catch { $out += 'Problem=Windows 11 readiness: ' + (& $why $_) }
     $rd = { param($t, $n) $v = $null; try { $v = (Get-ItemProperty ('HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\Protocols\TLS ' + $t + '\Server') -Name $n -ErrorAction Stop).$n } catch { }; $v }
     if (-not $Build) { try { $Build = "$((& $wmi 'Win32_OperatingSystem').BuildNumber)" } catch { } }
     if (Get-Command Get-TlsLegacyText -ErrorAction SilentlyContinue) { $out += ('Inv.TlsLegacyDisabled=' + (Get-TlsLegacyText $Build $rd)) }
@@ -1484,14 +1531,19 @@ function Get-Facts {
 }
 
 # ============================================================== OS policy
-# Goal: Windows Server 2019 everywhere. Client OS (Windows 10/11...) is not touched without orders.
-# Management is warned about Windows Server 2008 (not R2) and physical machines.
+# Goal (policy 2026-12-09): servers to Windows Server 2025 (through 2019), Windows 8 / 8.1 / 10 to Windows 11
+# Enterprise. Older clients (7, Vista, XP) are not touched without orders. The laptop's card normally carries the
+# scope; this is the fallback for a generic extractor. Management is warned about Server 2008 (not R2) and physical machines.
 function Get-Policy($Facts) {
     $scope = $Card.PolicyScope; $why = $Card.PolicyWhy
     if (-not $scope -or $scope -eq 'Unknown') {
         $scope = 'InScope'; $why = 'Upgrade to ' + $Card.TargetOs + '.'
         $osn = ConvertTo-OsName $Facts.OS
-        if ("$($Facts.ProductType)" -eq '1' -or $osn -notlike '*Server*') { $scope = 'ClientOs'; $why = "Client OS ($osn): not touched without orders." }
+        if ("$($Facts.ProductType)" -eq '1' -or $osn -notlike '*Server*') {
+            if ($osn -notmatch 'Windows (8|8\.1|10|11)\b') { $scope = 'ClientOs'; $why = "Client OS ($osn) is outside the policy: not touched without orders." }
+            elseif ($osn -like $Card.ClientTargetOs -and $osn -like ('*' + $Card.ClientEdition + '*')) { $scope = 'AtTarget'; $why = "Already on the target OS ($osn)." }
+            else { $why = 'Upgrade to Windows 11 ' + $Card.ClientEdition + ' (client policy).' }
+        }
         elseif ($osn -like $Card.TargetOs) { $scope = 'AtTarget'; $why = "Already on the target OS ($osn)." }
         elseif (Test-NewerOs $osn $Facts.Build $Card.TargetOs) { $scope = 'NewerThanTarget'; $why = "Newer than the target ($osn): never downgraded." }
     }

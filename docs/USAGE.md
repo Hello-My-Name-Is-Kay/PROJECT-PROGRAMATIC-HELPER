@@ -1,4 +1,4 @@
-<!-- SUMMARY: VmMaintenance daily runbook: install, morning (checks+staging), evening (changes), problems, end of day, tests. SECTIONS: Once:4-13 | New machines:14-18 | SQL Server updates:19-24 | Tickets 2.19.0:25-33 | Every morning business hours:34-51 | Evening weekend all steps:52-60 | Problems:61-75 | End of day:76-80 | Updates and GitHub:81-85 | Tests:86-94 -->
+<!-- SUMMARY: VmMaintenance daily runbook: install, morning (checks+staging), evening (changes), problems, end of day, tests. SECTIONS: Once:4-13 | New machines:14-18 | SQL Server updates:19-24 | What is next on a server SQL:25-31 | Tickets 2190:32-40 | Every morning business hours:41-58 | Evening weekend all steps:59-67 | Problems:68-82 | End of day:83-87 | Updates and GitHub:88-92 | Tests:93-102 -->
 # Usage - daily runbook
 
 ## Once
@@ -45,7 +45,7 @@ actions and known fixes: `K`. Details: [TICKETS.md](TICKETS.md).
 3. `6` - enter the host admin credential for this session (or `Credentials.WindowsMode = CurrentUser`).
 4. `3` - snapshot the whole fleet from the terminal, in parallel (read-only). It tries DCOM, then WinRM,
    then WinRM-SSL per host and ends with the list of hosts that need hands-on, if any.
-5. `4` - staging gate (`M` = media report). Each host needs the Windows Server 2019 image in its install
+5. `4` - staging gate (`M` = media report). Each host needs the Windows image of its next hop (2019, 2025, 11...) in its install
    language plus its own folder on the media repository. Missing files are listed with the exact name and
    path to save them under and the hosts that need them; nothing is staged until the share is complete.
 6. `1` - Plan: run Stage for every host that passed Precheck (allowed in business hours).

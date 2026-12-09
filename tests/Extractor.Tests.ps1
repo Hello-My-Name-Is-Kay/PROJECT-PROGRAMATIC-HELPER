@@ -18,12 +18,12 @@ BeforeAll {
     $script:Calls = @()
     $script:TestIp = (192, 0, 2, 7) -join '.'   # built at run time: the leak scan allows no IPv4 text in the repository
     function global:Get-CimInstance {
-        [CmdletBinding()] param([string]$ClassName, [string]$Filter)
+        [CmdletBinding()] param([string]$ClassName, [string]$Filter, [string]$Namespace)
         $script:Calls += ('cim:' + $ClassName + ':' + $Filter)
         Get-TestWmiRow $ClassName
     }
     function global:Get-WmiObject {
-        [CmdletBinding()] param([string]$Class, [string]$Filter)
+        [CmdletBinding()] param([string]$Class, [string]$Filter, [string]$Namespace)
         $script:Calls += ('wmi:' + $Class + ':' + $Filter)
         Get-TestWmiRow $Class
     }
@@ -34,6 +34,9 @@ BeforeAll {
             'Win32_NetworkAdapterConfiguration'   { [pscustomobject]@{ IPAddress = @($ip) } }
             'Win32_Service'                       { [pscustomobject]@{ Name = 'QualysAgent'; DisplayName = 'Qualys Agent'; State = 'Running'; StartMode = 'Auto'; PathName = '' } }
             'Win32_LogicalDisk'                   { [pscustomobject]@{ Size = 100GB; FreeSpace = 40GB } }
+            'Win32_OperatingSystem'               { if ($script:TestClient) { [pscustomobject]@{ ProductType = 1; OSArchitecture = '64-bit'; BuildNumber = '19045' } } }
+            'Win32_Processor'                     { [pscustomobject]@{ NumberOfCores = 4 } }
+            'Win32_Tpm'                           { if ($script:TestTpm) { [pscustomobject]@{ SpecVersion = $script:TestTpm } } }
             default                               { $null }
         }
     }
@@ -75,7 +78,30 @@ Describe 'WMI reads work on Windows PowerShell and on PowerShell 7' {
             while ($p -and $p -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $p = $p.Parent }
             $p.Name | Should -BeIn 'Get-Wmi', 'Get-InvProbe'
         }
-        @($calls | Where-Object { $p = $_.Parent; while ($p -and $p -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $p = $p.Parent }; $p.Name -eq 'Get-InvProbe' }).Count | Should -Be 2
+        # 2 in the probe's reader, 1 for the TPM (its own namespace, Windows 11 readiness)
+        @($calls | Where-Object { $p = $_.Parent; while ($p -and $p -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $p = $p.Parent }; $p.Name -eq 'Get-InvProbe' }).Count | Should -Be 3
+    }
+}
+
+Describe 'Windows 11 readiness (client OS only)' {
+    AfterEach { $script:TestClient = $false; $script:TestTpm = $null }
+    It 'a server gets n/a' {
+        $script:WmiUseCim = $true
+        @(Get-InvProbe $null $null $true) | Should -Contain 'Inv.Win11Ready=n/a (server)'
+    }
+    It 'a client with TPM 1.2 is No, with the TPM version named' {
+        foreach ($cim in $true, $false) {
+            $script:WmiUseCim = $cim; $script:TestClient = $true; $script:TestTpm = '1.2, 2, 3'
+            $l = @(Get-InvProbe $null $null $true | Where-Object { $_ -like 'Inv.Win11Ready=*' })
+            $l.Count | Should -Be 1
+            $l[0] | Should -Match '^Inv\.Win11Ready=No \(.*TPM 1\.2'
+        }
+    }
+    It 'a client with TPM 2.0 is not failed on the TPM' {
+        $script:WmiUseCim = $true; $script:TestClient = $true; $script:TestTpm = '2.0, 0, 1.38'
+        $l = @(Get-InvProbe $null $null $true | Where-Object { $_ -like 'Inv.Win11Ready=*' })[0]
+        $l | Should -Match '^Inv\.Win11Ready='
+        $l | Should -Not -Match 'TPM'   # only failures are listed after No; TPM 2.0 is not one
     }
 }
 

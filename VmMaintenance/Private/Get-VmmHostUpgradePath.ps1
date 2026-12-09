@@ -9,7 +9,10 @@ function Get-VmmHostUpgradePath {
     #   3 SQL blocker             a SQL version Microsoft does not support on the target OS: SQL upgrade/migration first
     #   4 restart                 pending reboot (blocks the SP and the OS setup)
     #   5 SQL service pack        before the first OS hop, up to the level every hop OS needs (the last SP)
-    #   6 Windows in-place hop(s) ISO in the OS install language, same edition, one hop at a time
+    #   5b Windows 11 readiness   clients: Windows 10 2004+, TPM 2.0, UEFI + Secure Boot, CPU (Inv.Win11Ready)
+    #   6 Windows in-place hop(s) ISO in the OS install language, same edition, one hop at a time; servers stop at
+    #                             every milestone (Policy.ServerMilestones, default 2019) on the way to 2025
+    #   6b edition change         clients on Windows 11 that are not Enterprise yet (key / subscription activation)
     #   7 SQL latest CU           after the last hop (language-neutral file, vmm fetch downloads it)
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Record, [switch]$NoBuildList)
@@ -33,25 +36,17 @@ function Get-VmmHostUpgradePath {
         $res.Steps = $steps.ToArray(); $res.NextStep = $steps[0].Action; return $res
     }
     $res.OS = ConvertTo-VmmOsName $c.OS
-    $res.OsKey = ConvertTo-VmmOsKey -Caption $c.OS -Build $c.Build
+    $route = Get-VmmHostOsRoute -Record $Record -Policy $pol -Matrix $m
+    $res.OsKey = $route.OsKey
+    $pt = Get-VmmPolicyTarget
     $osLang = if ($c.PSObject.Properties['Lang'] -and $c.Lang) { "$($c.Lang)" } else { '' }
     $res.OsLang = $osLang
     $osSqlLang = if ($osLang) { ConvertTo-VmmSqlLanguage $osLang } else { '' }
-    $tPat = "$(Get-VmmSetting 'Policy.TargetOs' -Default '*Server 2019*')"
-    $tKey = if ($tPat -match '(20\d\d)( R2)?') { "$($Matches[1])$(if ($Matches[2]) { 'R2' })" } else { '2019' }
+    $tKey = $route.TargetKey
 
-    # Windows hops toward the target (none when at/above the target, client OS, or unknown)
-    $hops = @()
-    $reach = $true
-    if ($pol.Scope -in 'InScope', 'Unknown', 'ClientOsOrdered' -and $res.OsKey -and $m.Os.Contains($res.OsKey)) {
-        $k = $res.OsKey; $guard = 0
-        while ($k -ne $tKey -and $guard -lt 6) {
-            $n = $m.Os[$k].Next
-            if (-not $n) { $reach = $false; break }
-            $hops += $n; $k = $n; $guard++
-        }
-        if ($k -ne $tKey) { $reach = $false }
-    }
+    # Windows hops toward the target (none when at/above the target, excluded client OS, or unknown)
+    $hops = @($route.Hops)
+    $reach = $route.Reach
     $res.Path = (@($res.OsKey) + $hops | Where-Object { $_ } | ForEach-Object { $m.Os[$_].Name -replace '^Windows Server ', '' }) -join ' -> '
 
     # SQL instances with their level against every hop OS
@@ -65,7 +60,8 @@ function Get-VmmHostUpgradePath {
         $need = -1; $badOn = ''; $maxOs = $res.OsKey
         foreach ($h in $hops) {
             if (-not $row -or -not $row.MinSp.ContainsKey($h)) { if (-not $badOn) { $badOn = $h } ; continue }
-            if (-not $badOn) { $maxOs = $h }
+            if ($badOn) { continue }   # hops after a blocked one do not count: Windows stops there until SQL moves
+            $maxOs = $h
             if ($row.MinSp[$h] -gt $need) { $need = $row.MinSp[$h] }
         }
         [pscustomobject]@{
@@ -87,30 +83,61 @@ function Get-VmmHostUpgradePath {
     }
     if ($pol.Scope -eq 'ClientOs') { $res.Steps = $steps.ToArray(); $res.NextStep = $steps[0].Action; return $res }
 
-    # 3: SQL that cannot live on the target OS (or an unknown version)
+    # 3: SQL that cannot live on the next OS (or an unknown version). When SQL only blocks a LATER hop (SQL 2016 on
+    # 2012 R2: fine on 2019, not on 2025), the SQL upgrade step goes right before that hop (6), not here.
+    $lateBlock = @{}
     foreach ($s in $inst) {
         if (-not $s.Known) {
             & $add 'Blocker' "$($s.Instance): SQL version $($s.Build) is not in the vmm table. Check it by hand before any Windows change." -Note 'Add the version to SqlMatrix settings or report it on GitHub (vmm issue).' -Blocking
         } elseif ($s.BlockedOn) {
             $maxName = if ($s.MaxOs) { $m.Os[$s.MaxOs].Name } else { 'the current OS' }
-            & $add 'Blocker' ("{0}: {1} is not supported on {2}. Upgrade or migrate SQL Server first (a separate change, warn management). With this SQL, Windows can go up to {3}." -f $s.Instance, $s.Product, $m.Os[$s.BlockedOn].Name, $maxName) `
-                -Link $m.Sources[0].Url -Blocking
+            $msg = "{0}: {1} is not supported on {2}. Upgrade or migrate SQL Server first (a separate change, warn management). With this SQL, Windows can go up to {3}." -f $s.Instance, $s.Product, $m.Os[$s.BlockedOn].Name, $maxName
+            if ($s.MaxOs -eq $res.OsKey) { & $add 'Blocker' $msg -Link $m.Sources[0].Url -Blocking }
+            else { if (-not $lateBlock.ContainsKey($s.BlockedOn)) { $lateBlock[$s.BlockedOn] = @() }; $lateBlock[$s.BlockedOn] += $msg }
         }
     }
-    if (-not $reach -and $hops.Count -eq 0 -and $pol.Scope -eq 'InScope') {
-        & $add 'Blocker' "No in-place path from '$($res.OS)' to the target ($tKey) in the vmm table: plan it by hand (rebuild or migration)." -Link $m.Sources[1].Url -Blocking
+    if (-not $reach -and $pol.Scope -eq 'InScope') {
+        $stuck = if ($hops.Count) { $m.Os[$hops[-1]].Name } else { $res.OS }
+        & $add 'Blocker' "No supported in-place path from '$stuck' to $(if ($m.Os.Contains($tKey)) { $m.Os[$tKey].Name } else { $tKey }) in the vmm table: plan it by hand (rebuild or migration)." -Link $m.Sources[1].Url -Blocking
+    }
+    # Windows 11: Windows 10 2004 (build 19041) or later, and the hardware (TPM 2.0, UEFI + Secure Boot, CPU on Microsoft's list)
+    $toW11 = $hops -contains 'W11'
+    if ($toW11) {
+        $b = 0; [void][int]::TryParse("$($c.Build)", [ref]$b)
+        if ($res.OsKey -eq 'W10' -and $b -gt 0 -and $b -lt $m.Os['W10'].MinBuildUp) {
+            & $add 'Prereq' "Update Windows 10 to version 22H2 first (build $b now): Windows 11 setup needs Windows 10 2004 (build 19041) or later with the September 2021 update." -Link $m.Sources[4].Url -Blocking
+        }
+        $ready = if ($c.PSObject.Properties['Inv'] -and $c.Inv -and $c.Inv.PSObject.Properties['Win11Ready']) { "$($c.Inv.Win11Ready)" } else { '' }
+        if ($ready -like 'No*') {
+            & $add 'Blocker' "Windows 11 hardware check failed: $ready. Fix it before the upgrade (Azure: Gen2 VM with Trusted Launch = vTPM + Secure Boot; physical: firmware settings or replace the device)." -Link $m.Sources[4].Url -Blocking
+        } elseif ($ready -like 'Check*') {
+            & $add 'Check' "Windows 11 hardware partly read: $ready. Confirm by hand (tpm.msc, msinfo32, PC Health Check) before the upgrade." -Link $m.Sources[4].Url
+        } elseif (-not $ready) {
+            & $add 'Check' 'Windows 11 hardware not read yet (TPM 2.0, UEFI + Secure Boot, CPU): run the snapshot with the 2.25.0 Extractor or later.' -Link $m.Sources[4].Url
+        }
+        if ($Record.Platform -eq 'Azure') {
+            & $add 'Check' 'Azure VM: Windows 11 needs a Generation 2 VM with Trusted Launch (vTPM and Secure Boot on), and Windows client licences that allow Azure (Windows Enterprise E3/E5 or Microsoft 365 per user).' -Link 'https://learn.microsoft.com/en-us/azure/virtual-machines/trusted-launch'
+        }
     }
 
     # 4: pending reboot
     if ("$($c.PendingReboot)" -eq 'Yes') { & $add 'Restart' 'Restart the host first: a pending reboot makes the SQL service pack and Windows setup fail.' -Blocking }
 
     # 5: SQL service pack before the first hop (or, at the target, the last SP to stay serviceable)
-    $sqlBlocked = @($inst | Where-Object { -not $_.Known -or $_.BlockedOn }).Count -gt 0
+    # A hop is blocked from the first hop some SQL instance cannot run on (an unknown SQL version blocks them all):
+    # with SQL 2012 on 2008 R2 the hops to 2012 R2 and 2019 go ahead, the one to 2025 waits for the SQL upgrade.
+    $blockIx = $hops.Count
     foreach ($s in $inst) {
-        if (-not $s.Known -or $s.BlockedOn -or -not $s.Row.LastSp) { continue }
+        if (-not $s.Known) { $blockIx = 0 }
+        elseif ($s.BlockedOn) { $ix = [array]::IndexOf([object[]]$hops, $s.BlockedOn); if ($ix -ge 0 -and $ix -lt $blockIx) { $blockIx = $ix } }
+    }
+    foreach ($s in $inst) {
+        if (-not $s.Known -or -not $s.Row.LastSp) { continue }
+        if ($s.BlockedOn -and $s.MaxOs -eq $res.OsKey) { continue }   # no hop it can follow: the SQL change comes first
         $sp = $s.Row.LastSp
         $why = $null
-        if ($hops.Count -and $s.NeedSp -gt $s.Sp) { $why = "required before the Windows upgrade: $($m.Os[$hops[-1]].Name) needs SP$($s.NeedSp) or later (now $($s.Level))" }
+        $upTo = if ($s.BlockedOn) { $s.MaxOs } elseif ($hops.Count) { $hops[-1] } else { '' }
+        if ($upTo -and $s.NeedSp -gt $s.Sp) { $why = "required before the Windows upgrade: $($m.Os[$upTo].Name) needs SP$($s.NeedSp) or later (now $($s.Level))" }
         elseif ($s.Sp -lt $sp.Sp) { $why = "last service pack, needed for the latest CU and for support (now $($s.Level))" }
         if (-not $why) { continue }
         $lang = if ($s.Lang) { $s.Lang } else { 'ENU' }
@@ -122,17 +149,28 @@ function Get-VmmHostUpgradePath {
 
     # 6: Windows hops (only when SQL does not block)
     $prev = $res.OsKey
-    foreach ($h in $hops) {
-        $ver = $h.ToUpper()
-        $file = if ($osLang) { 'Win_Server_{0}_{1}.iso' -f $ver, $osLang.Replace('-', '_').ToUpper() } else { '' }
+    for ($hi = 0; $hi -lt $hops.Count; $hi++) {
+        $h = $hops[$hi]
+        $sqlBlocked = $hi -ge $blockIx
+        foreach ($msg in @($lateBlock[$h])) { if ($msg) { & $add 'SqlUpgrade' "Before the hop to $($m.Os[$h].Name): $msg" -Link $m.Sources[0].Url -Blocking } }
+        $ver = ConvertTo-VmmOsMediaVersion $h
+        $file = if ($osLang) { ConvertTo-VmmOsMediaVersion $h -Lang $osLang } else { '' }
         $note = 'Same language and edition as the installed OS (Microsoft does not support a language change in place).'
+        if ($pt.Milestones -contains $h) { $note += " $($m.Os[$h].Name) is a roadmap milestone: Verify it and keep it running before the next hop." }
         if ($m.Os[$prev].Legacy) { $note += " $($m.Os[$prev].Name) is not in Microsoft's current upgrade table (older guidance): warn management; a rebuild can be the better path." }
-        $stage = "$(Get-VmmSetting 'Staging.OsMediaVersion' -Default '2019')".ToUpper()
-        if ($stage -ne $ver) { $note += " Stage copies the $stage image (Staging.OsMediaVersion): copy this ISO by hand for this hop." }
+        $stage = "$(Get-VmmSetting 'Staging.OsMediaVersion' -Default 'Auto')".ToUpper()
+        if ($stage -ne 'AUTO' -and $stage -ne "$ver".ToUpper()) { $note += " Stage copies the $stage image (Staging.OsMediaVersion): copy this ISO by hand for this hop, or set Staging.OsMediaVersion to Auto." }
         if (-not $osLang) { $note = 'OS install language not read: run the snapshot again. No ISO is picked without it (no fallback).' }
         $act = "In-place upgrade $($m.Os[$prev].Name) -> $($m.Os[$h].Name)$(if ($sqlBlocked) { ' (after the SQL blocker above is solved)' })."
         & $add 'WindowsUpgrade' $act -File $file -Lang $osLang -Link $m.Sources[1].Url -Note $note -Blocking:($sqlBlocked -or -not $osLang)
         $prev = $h
+    }
+
+    # 6b: Windows 11 edition (Enterprise): an edition change, not a reinstall
+    $finalKey = if ($hops.Count) { $hops[-1] } else { $res.OsKey }
+    if ($pol.Kind -eq 'Client' -and $finalKey -eq $tKey -and $pt.ClientEdition -and $pol.Scope -in 'InScope', 'ClientOsOrdered' -and $res.OS -notlike "*$($pt.ClientEdition)*") {
+        & $add 'EditionChange' ("Change the edition to Windows {0} {1}$(if ($hops.Count) { ' after the upgrade' }): {1} product key (KMS/MAK) or subscription activation (Microsoft Entra / Microsoft 365). No reinstall, apps and data stay." -f ($tKey.Substring(1)), $pt.ClientEdition) `
+            -Link 'https://learn.microsoft.com/en-us/windows/deployment/upgrade/windows-edition-upgrades'
     }
 
     # 7: SQL latest CU after the last hop (or now, at the target)

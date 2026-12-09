@@ -111,9 +111,9 @@ function Start-VmmSetupWizard {
             [void](& $ask 'Target.WorkdayHours' 'Workday length, hours' '9' 'int')
         }
         if (& $want 'Staging') {
-            & $title 'Staging' @('Media repository: Windows Server images at its root (Win_Server_2019_FR_FR.iso), one folder per host for that host''s own files (SQL Server updates).', 'Each host gets the image in its own install language plus its folder, copied to the folder on the host. Check it any time: vmm media.')
+            & $title 'Staging' @('Media repository: Windows images at its root (Win_Server_2019_FR_FR.iso, Win_11_FR_FR.iso), one folder per host for that host''s own files (SQL Server updates).', 'Each host gets the image in its own install language plus its folder, copied to the folder on the host. Check it any time: vmm media.')
             [void](& $ask 'Staging.SourceShare' 'Media repository (\\server\share\project\iso-folder, empty = later)' '' 'share')
-            [void](& $ask 'Staging.OsMediaVersion' 'Windows Server image version to stage' '2019' 'choice' @('2012R2', '2016', '2019', '2022', '2025'))
+            [void](& $ask 'Staging.OsMediaVersion' 'Windows image to stage (Auto = each host''s next hop)' 'Auto' 'choice' @('Auto', '2012R2', '2016', '2019', '2022', '2025', '10', '11'))
             [void](& $ask 'Staging.TargetFolder' 'Folder on each host' 'C:\Temp')
         }
         if (& $want 'Workflow') {
@@ -123,8 +123,10 @@ function Start-VmmSetupWizard {
             [void](& $ask 'Workflow.LibraryPath' 'Shared library file for workflows and known fixes (on the network share, empty = asked on export/import)' '')
             [void](& $ask 'Upgrade.Mode' 'Upgrade run by' 'Guided' 'choice' @('Guided', 'RunCommand'))
             [void](& $ask 'Upgrade.CommandLine' 'Exact upgrade command (shown in guides and the host agent; empty = later)' '')
-            [void](& $ask 'Upgrade.ExpectedOs' 'Verify passes only if the OS matches (wildcards)' '*Server 2019*')
-            [void](& $ask 'Policy.TargetOs' 'Target OS for every machine (client OS is skipped unless ordered)' '*Server 2019*')
+            [void](& $ask 'Upgrade.ExpectedOs' 'Verify: fixed OS pattern (empty = each host''s next hop)' '')
+            [void](& $ask 'Policy.ServerTargetOs' 'Target OS for servers (hops stop at the milestones)' '*Server 2025*')
+            [void](& $ask 'Policy.ClientTargetOs' 'Target OS for Windows 8 / 8.1 / 10 clients' '*Windows 11*')
+            [void](& $ask 'Policy.ClientEdition' 'Client edition' 'Enterprise')
             [void](& $ask 'Policy.WarnPhysical' 'Warn management about physical machines' 'True' 'bool')
         }
         if (& $want 'Access') {

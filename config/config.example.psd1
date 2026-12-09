@@ -106,8 +106,8 @@
         SourceShare    = '<\\fileserver\share\project\iso-repository>'   # media repository root
         TargetFolder   = 'C:\Temp'                          # created on each host if missing
         Layout         = 'Repository'                       # Repository (above) | Packages (only the list below)
-        OsMediaVersion = '2019'                             # image version staged for the upgrade
-        OsMediaPattern = '^Win_Server_(?<Version>\d{4}(R2)?)_(?<Lang>[A-Za-z]{2,3}[_-][A-Za-z]{2,4})\.iso$'
+        OsMediaVersion = 'Auto'                             # Auto = the image of each host's NEXT hop (2016 -> 2019, 2019 -> 2025, Windows 10 -> 11); or a fixed version: '2019'
+        OsMediaPattern = '^Win_(Server_)?(?<Version>\d{4}(R2)?|1[01]|8\.1)_(?<Lang>[A-Za-z]{2,3}[_-][A-Za-z]{2,4})\.iso$'   # Win_Server_2025_FR_FR.iso, Win_11_FR_FR.iso
         HostFolders    = @{ }                               # optional: fleet name -> folder name when they differ
         Packages       = @(                                 # optional extra files for every host (path relative to SourceShare)
             # @{ Name = 'Tool'; Path = 'Common\tool.msi'; Sha256 = ''; Source = '<download url or team>'; AppliesTo = '*Server 2016*' }
@@ -197,7 +197,7 @@
     Upgrade = @{
         Mode        = 'Guided'   # Guided = you run it in RDP/RDM | RunCommand = Azure only, launched remotely
         CommandLine = ''         # e.g. <ISO drive>:\setup.exe /auto upgrade /dynamicupdate disable /quiet /eula accept  (mount the staged ISO first; the RDP guide shows how; VmmRepair -Tool Upgrade does it for you)
-        ExpectedOs  = '*Server 2019*'   # Verify passes only if the OS caption matches
+        ExpectedOs  = ''         # empty = Verify expects the host's next hop (2019 after 2016, 2025 after 2019, Windows 11 after 10); or a fixed caption pattern
     }
 
     Reports = @{
@@ -222,9 +222,13 @@
 
     # Fleet OS policy
     Policy = @{
-        TargetOs           = '*Server 2019*'                    # goal for every machine
-        NewerOs            = @('*Server 2022*', '*Server 2025*') # never downgraded
-        ClientOs           = @('*Windows 10*', '*Windows 11*', '*Windows 8*', '*Windows 7*')   # not touched without orders (vmm order)
+        # Policy of 2026-12-09 (key names changed in 2.25.0; the old TargetOs / ClientOs / NewerOs keys are not read)
+        ServerTargetOs     = '*Server 2025*'                    # goal for every server (2008 and later)
+        ServerMilestones   = @('2019')                          # stops on the way: 2008 -> 2012 -> 2016 -> 2019 -> 2025
+        ClientTargetOs     = '*Windows 11*'                     # goal for clients...
+        ClientEdition      = 'Enterprise'                       # ...in this edition (Windows 11 Pro = edition change only)
+        ClientUpgradeOs    = @('*Windows 8*', '*Windows 10*', '*Windows 11*')   # clients in scope
+        ClientExcludedOs   = @('*Windows 7*', '*Windows Vista*', '*Windows XP*') # not touched without orders (vmm order)
         WarnOs             = @('*Server 2008*')                 # warn management...
         WarnOsExcept       = @('*2008 R2*')                     # ...but 2008 R2 is fine
         WarnPhysical       = $true                              # warn management about physical machines

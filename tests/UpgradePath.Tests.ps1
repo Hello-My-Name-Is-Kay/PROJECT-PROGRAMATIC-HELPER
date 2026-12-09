@@ -72,7 +72,8 @@ Describe 'SQL level and OS key (offline)' {
             ConvertTo-VmmOsKey 'Microsoft Windows Server 2008 R2 Standard' | Should -Be '2008R2'
             ConvertTo-VmmOsKey ('Microsoft' + [char]0xAE + ' Windows Server' + [char]0xAE + ' 2008 Standard') | Should -Be '2008'
             ConvertTo-VmmOsKey 'Microsoft Windows Server Datacenter' -Build '17763' | Should -Be '2019'
-            ConvertTo-VmmOsKey 'Microsoft Windows 10 Enterprise' | Should -Be ''
+            ConvertTo-VmmOsKey 'Microsoft Windows 10 Enterprise' | Should -Be 'W10'
+            ConvertTo-VmmOsKey 'Not Windows' | Should -Be ''
         }
     }
 }
@@ -91,51 +92,57 @@ Describe 'Extractor sends the SQL install language' {
 }
 
 Describe 'Next step per SQL/Windows combination' {
-    It 'SQL 2012 SP2 on 2008 R2 (fr-FR): SQL SP4 in French first, then 2012 R2 and 2019 ISOs in French, then the CU' {
+    It 'SQL 2012 SP2 on 2008 R2 (fr-FR): SQL SP4 in French, 2012 R2 and 2019 in French, then SQL must move before the 2025 hop' {
         $p = $script:Paths['UP-W2008R2']
-        Kinds 'UP-W2008R2' | Should -Be @('SqlServicePack', 'WindowsUpgrade', 'WindowsUpgrade', 'SqlCumulativeUpdate')
+        Kinds 'UP-W2008R2' | Should -Be @('SqlServicePack', 'WindowsUpgrade', 'WindowsUpgrade', 'SqlUpgrade', 'WindowsUpgrade')
         $p.Steps[0].File | Should -Be 'SQLServer2012SP4-KB4018073-x64-FRA.exe'
         $p.Steps[0].Blocking | Should -BeTrue
         $p.Steps[1].File | Should -Be 'Win_Server_2012R2_FR_FR.iso'
         $p.Steps[1].Note | Should -Match 'older guidance'
-        $p.Steps[1].Note | Should -Match 'copy this ISO by hand'
+        $p.Steps[1].Blocking | Should -BeFalse
         $p.Steps[2].File | Should -Be 'Win_Server_2019_FR_FR.iso'
-        $p.Path | Should -Be '2008 R2 -> 2012 R2 -> 2019'
+        $p.Steps[2].Note | Should -Match 'roadmap milestone'
+        $p.Steps[3].Action | Should -Match 'Before the hop to Windows Server 2025: MSSQLSERVER: SQL Server 2012 is not supported on Windows Server 2025'
+        $p.Steps[4].File | Should -Be 'Win_Server_2025_FR_FR.iso'
+        $p.Steps[4].Blocking | Should -BeTrue
+        $p.Path | Should -Be '2008 R2 -> 2012 R2 -> 2019 -> 2025'
         $p.NextStep | Should -Match 'SP4'
         $p.Workflow | Should -Match 'next workflow step 2/10 SnapStart'
     }
-    It 'SQL 2016 SP1 on 2012 R2: SQL 2016 SP3 (ENU) before the direct hop to 2019' {
+    It 'SQL 2016 SP1 on 2012 R2: SQL 2016 SP3 (ENU) before the hop to 2019; SQL 2016 is not supported on 2025' {
         $p = $script:Paths['UP-W2012R2']
-        Kinds 'UP-W2012R2' | Should -Be @('SqlServicePack', 'WindowsUpgrade', 'SqlCumulativeUpdate')
+        Kinds 'UP-W2012R2' | Should -Be @('SqlServicePack', 'WindowsUpgrade', 'SqlUpgrade', 'WindowsUpgrade')
         $p.Steps[0].File | Should -Be 'SQLServer2016SP3-KB5003279-x64-ENU.exe'
         $p.Steps[0].Action | Should -Match 'needs SP3 or later \(now SP1\)'
         $p.Steps[1].File | Should -Be 'Win_Server_2019_EN_US.iso'
     }
-    It 'SQL 2019 on Server 2019 (target): only the latest CU' {
-        Kinds 'UP-W2019' | Should -Be @('SqlCumulativeUpdate')
-        $script:Paths['UP-W2019'].Policy | Should -Be 'AtTarget'
-        $script:Paths['UP-W2019'].Steps[0].Lang | Should -Be 'neutral'
+    It 'SQL 2019 on Server 2019 (milestone): one hop to 2025, then the latest CU' {
+        Kinds 'UP-W2019' | Should -Be @('WindowsUpgrade', 'SqlCumulativeUpdate')
+        $script:Paths['UP-W2019'].Policy | Should -Be 'InScope'
+        $script:Paths['UP-W2019'].Steps[0].File | Should -Be 'Win_Server_2025_EN_US.iso'
+        $script:Paths['UP-W2019'].Steps[1].Lang | Should -Be 'neutral'
     }
     It 'SQL 2008 R2 on 2016: blocker, Windows stays (SQL not supported on 2019)' {
         $k = Kinds 'UP-W2016-OLDSQL'
         $k[0] | Should -Be 'Blocker'
         $k | Should -Not -Contain 'SqlServicePack'
         $script:Paths['UP-W2016-OLDSQL'].Steps[0].Action | Should -Match 'SQL Server 2008 R2 is not supported on Windows Server 2019'
-        @($script:Paths['UP-W2016-OLDSQL'].Steps | Where-Object Kind -eq 'WindowsUpgrade')[0].Blocking | Should -BeTrue
+        @($script:Paths['UP-W2016-OLDSQL'].Steps | Where-Object Kind -eq 'WindowsUpgrade' | ForEach-Object Blocking) | Should -Be @($true, $true)
     }
-    It 'Server 2008 (not R2): warn management first; SQL 2008 limits Windows to 2012 R2' {
-        $k = Kinds 'UP-W2008'
-        $k[0] | Should -Be 'Management'
-        $k[1] | Should -Be 'Blocker'
-        $script:Paths['UP-W2008'].Steps[1].Action | Should -Match 'Windows can go up to Windows Server 2012 R2\.'
+    It 'Server 2008 (not R2): warn management first; 2008 -> 2012 -> 2016 -> 2019 -> 2025; SQL 2008 stops Windows at 2012' {
+        Kinds 'UP-W2008' | Should -Be @('Management', 'WindowsUpgrade', 'SqlUpgrade', 'WindowsUpgrade', 'WindowsUpgrade', 'WindowsUpgrade')
+        $script:Paths['UP-W2008'].Path | Should -Be '2008 -> 2012 -> 2016 -> 2019 -> 2025'
+        $script:Paths['UP-W2008'].Steps[2].Action | Should -Match 'Windows can go up to Windows Server 2012\.'
         $script:Paths['UP-W2008'].Sql[0].LangFrom | Should -Be 'OS language'
     }
-    It 'Windows 10: not touched' {
-        Kinds 'UP-W10' | Should -Be @('None')
+    It 'Windows 10 Enterprise: hardware not read yet (check), then Windows 11 in the OS language; no edition change needed' {
+        Kinds 'UP-W10' | Should -Be @('Check', 'WindowsUpgrade')
+        $script:Paths['UP-W10'].Steps[1].File | Should -Be 'Win_11_EN_US.iso'
+        $script:Paths['UP-W10'].Path | Should -Be 'Windows 10 -> Windows 11'
     }
     It 'physical with Spanish OS and an English SQL instance: management first, SP in the SQL language, ISO in the OS language' {
         $p = $script:Paths['UP-PHYS']
-        Kinds 'UP-PHYS' | Should -Be @('Management', 'SqlServicePack', 'WindowsUpgrade', 'SqlCumulativeUpdate')
+        Kinds 'UP-PHYS' | Should -Be @('Management', 'SqlServicePack', 'WindowsUpgrade', 'SqlUpgrade', 'WindowsUpgrade')
         $p.Steps[1].File | Should -Be 'SQLServer2014SP3-KB4022619-x64-ENU.exe'
         $p.Steps[1].Note | Should -Match 'must match the SQL install language \(ENU\)'
         $p.Steps[2].File | Should -Be 'Win_Server_2019_ES_ES.iso'
@@ -144,8 +151,8 @@ Describe 'Next step per SQL/Windows combination' {
         $script:Paths['UP-X86'].Steps[0].File | Should -Be 'SQLServer2014SP3-KB4022619-x86-FRA.exe'
         $script:Paths['UP-X86'].Sql[0].Arch | Should -Be 'x86'
     }
-    It 'pending reboot: restart before anything else; SQL 2017 has no service pack' {
-        Kinds 'UP-REBOOT' | Should -Be @('Restart', 'WindowsUpgrade', 'SqlCumulativeUpdate')
+    It 'pending reboot: restart before anything else; SQL 2017 has no service pack and is not supported on 2025' {
+        Kinds 'UP-REBOOT' | Should -Be @('Restart', 'WindowsUpgrade', 'SqlUpgrade', 'WindowsUpgrade')
     }
     It 'no snapshot yet: read the host first' {
         $p = & $script:mod { Get-VmmUpgradePath -HostName 'UP-NOCHECK' -NoBuildList -PassThru }
@@ -162,8 +169,9 @@ Describe 'Report file for the manager' {
         $t | Should -Match 'SQLServer2012SP4-KB4018073-x64-FRA\.exe'
         $t | Should -Match 'learn\.microsoft\.com/en-us/troubleshoot/sql'
         $csv = @(Import-Csv -LiteralPath $r.Csv)
-        @($csv | Where-Object { $_.Host -eq 'UP-W2008R2' }).Count | Should -Be 4
-        ($csv | Where-Object { $_.Host -eq 'UP-W2012R2' -and $_.Kind -eq 'WindowsUpgrade' }).File | Should -Be 'Win_Server_2019_EN_US.iso'
+        @($csv | Where-Object { $_.Host -eq 'UP-W2008R2' }).Count | Should -Be 5
+        @($csv | Where-Object { $_.Host -eq 'UP-W2012R2' -and $_.Kind -eq 'WindowsUpgrade' } | ForEach-Object File) | Should -Be @('Win_Server_2019_EN_US.iso', 'Win_Server_2025_EN_US.iso')
+        $t | Should -Match 'Goal: Windows Server 2025 on every server \(through 2019'
     }
     It 'prints in the console without errors' {
         { & $script:mod { Get-VmmUpgradePath -HostName 'UP-W2008R2' -NoBuildList 6>$null } } | Should -Not -Throw

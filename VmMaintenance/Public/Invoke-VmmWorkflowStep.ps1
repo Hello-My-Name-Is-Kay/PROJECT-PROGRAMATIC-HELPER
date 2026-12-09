@@ -80,7 +80,8 @@ function Invoke-VmmWorkflowStep {
                 -Fix $fix -Category InvalidOperation -ErrorId 'VmmStepOrder')
         }
     }
-    # OS policy: target Windows Server 2019; client OS only with an order; nothing to do on target/newer OS
+    # OS policy: servers to Windows Server 2025 (2019 milestone), Windows 8/10 to Windows 11 Enterprise; other clients
+    # only with an order; nothing to do on target/newer OS
     $pol = Get-VmmHostPolicy -Record $rec
     if ($sd.Class -ne 'ReadOnly' -and -not $pol.Workable) {
         throw (New-VmmErrorRecord -Activity "Policy: $Step not run on $name." -Target "$name ($($pol.Os))" -Cause $pol.Why `
@@ -228,7 +229,7 @@ function Invoke-VmmWorkflowStep {
                     $r = @(Invoke-VmmFleetCheck -Name $name -PassThru -Quiet)[0]
                     $store = Read-VmmStore; $rec = Get-VmmHostRecord -Store $store -Name $name
                     if ($r.Reachable -ne 'Yes') { throw "Host not reachable after the change: $($r.Error)" }
-                    $expect = Get-VmmSetting 'Upgrade.ExpectedOs' -Default (Get-VmmSetting 'Policy.TargetOs' -Default '*Server 2019*')
+                    $expect = Get-VmmExpectedOs -Record $rec   # Upgrade.ExpectedOs, else the host's next hop (2019 after 2016, 2025 after 2019)
                     if ($expect -and $r.OS -notlike $expect) { throw "OS is '$($r.OS)', expected '$expect'. Upgrade not finished or rolled back." }
                     if (-not $expect -and $rec.Baseline -and $r.Build -eq $rec.Baseline.Build) { $note = 'WARNING: build unchanged since Precheck. ' }
                     $note += "$($r.OS) build $($r.Build), C: $($r.CFreeGB) GB free, SQL: $($r.Sql)"

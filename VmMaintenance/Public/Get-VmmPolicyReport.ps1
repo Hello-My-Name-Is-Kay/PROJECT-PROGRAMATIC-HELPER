@@ -1,7 +1,8 @@
 function Get-VmmPolicyReport {
     <#
     .SYNOPSIS
-        Fleet against the OS policy: target Windows Server 2019, client OS skipped unless ordered, and the
+        Fleet against the OS policy (2026-12-09): servers to Windows Server 2025 through the 2019 milestone,
+        Windows 8 / 8.1 / 10 to Windows 11 Enterprise, older clients skipped unless ordered, and the
         management warnings (Windows Server 2008 non-R2, physical machines) as a ready-to-send note.
     .DESCRIPTION
         Without switches: table of every host with scope and warnings.
@@ -16,14 +17,17 @@ function Get-VmmPolicyReport {
     [CmdletBinding()]
     param([switch]$Notice, [ValidateSet('Sent', 'Later', 'Bypass')][string]$Contact)
     $store = Read-VmmStore
+    $pt = Get-VmmPolicyTarget
+    if ($pt.OldKeys.Count) { Write-VmmLog "Old policy keys in your config are no longer read: $($pt.OldKeys -join ', '). The policy now uses Policy.ServerTargetOs / ServerMilestones / ClientTargetOs / ClientEdition / ClientUpgradeOs / ClientExcludedOs (see config.example.psd1); remove the old keys." -Level Warn }
     $rows = foreach ($h in ($store.Hosts | Sort-Object Name)) {
         $p = Get-VmmHostPolicy -Record $h
-        [pscustomobject]@{ Host = $h.Name; Platform = $h.Platform; OS = $p.Os; Scope = $p.Scope; Warnings = ($p.Warnings -join ' | '); Why = $p.Why
+        [pscustomobject]@{ Host = $h.Name; Platform = $h.Platform; OS = $p.Os; Scope = $p.Scope; Target = $p.Target; Warnings = ($p.Warnings -join ' | '); Why = $p.Why
             Notified = $(if ($h.PSObject.Properties['PolicyNotice'] -and $h.PolicyNotice) { "$($h.PolicyNotice.Contact) $($h.PolicyNotice.At.Substring(0, 10))" } else { '' }) }
     }
     $rows = @($rows)
     if (-not $Notice) {
-        $rows | Format-Table Host, Platform, Scope, Notified, Warnings -AutoSize -Wrap | Out-VmmHost
+        Write-VmmLog "Goal: servers -> $($pt.ServerName)$(if ($pt.Milestones.Count) { " (through $(($pt.Milestones | ForEach-Object { $_ -replace 'R2$', ' R2' }) -join ', '))" }), Windows 8 / 8.1 / 10 -> $($pt.ClientName)." -Level Info
+        $rows | Format-Table Host, Platform, Scope, Target, Notified, Warnings -AutoSize -Wrap | Out-VmmHost
         $c = $rows | Group-Object Scope | ForEach-Object { "$($_.Name)=$($_.Count)" }
         Write-VmmLog ("Scope: " + ($c -join ', ')) -Level Info
         $w = @($rows | Where-Object Warnings)
@@ -36,7 +40,7 @@ function Get-VmmPolicyReport {
     $mgr = Get-VmmSetting 'Reports.ManagerName' -Default ''
     $lines = @("Subject: Server upgrade programme - machines that need a decision ($((Get-Date).ToString('yyyy-MM-dd')))", '',
         "Hello$(if ($mgr) { " $mgr" }),", '',
-        'Our goal is Windows Server 2019 on every server. The machines below need your attention before I continue:', '')
+        "Our goal is $($pt.ServerName) on every server (through $(($pt.Milestones | ForEach-Object { $_ -replace 'R2$', ' R2' }) -join ', ')) and $($pt.ClientName) on every Windows 8 / 8.1 / 10 machine. The machines below need your attention before I continue:", '')
     foreach ($r in $todo) { $lines += " - $($r.Host) [$($r.Platform)] $($r.OS)"; foreach ($x in ($r.Warnings -split ' \| ')) { $lines += "     $x" } }
     $lines += @('', 'What I need: a decision per machine (upgrade path, rebuild, replacement or exclusion) and, for physical',
         'machines, confirmation of the backup/rollback method and who has on-site access.', '', 'Thank you,')

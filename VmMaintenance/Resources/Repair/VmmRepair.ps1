@@ -24,8 +24,9 @@
         All        Check + Logs + Filters + Agents + Health in one report
 
     CHANGE tools (only outside business hours: Mon-Fri 08:00-17:00 Lisbon is refused; weekends and weekday
-    evenings are allowed; each one asks for a typed confirmation unless -Yes; never on a client OS such as
-    Windows 10/11 unless -AllowClientOs is given for a host you have orders for):
+    evenings are allowed; each one asks for a typed confirmation unless -Yes. Client OS: Windows 8 / 8.1 / 10 / 11
+    are in the upgrade policy (to Windows 11 Enterprise) and allowed; an older one (Windows 7, Vista, XP) only
+    with -AllowClientOs for a host you have orders for):
         Dism       DISM /Online /Cleanup-Image /RestoreHealth (-Source WIM:<path>\install.wim:<n> /LimitAccess)
         Sfc        sfc /scannow
         Cleanup    DISM /Online /Cleanup-Image /StartComponentCleanup (no /ResetBase)
@@ -79,7 +80,8 @@
 .PARAMETER CopyLogs
     Logs also copies the setup logs into the report folder.
 .PARAMETER AllowClientOs
-    Change tools on a client OS (Windows 10/11...): only with orders for this host.
+    Change tools on a client OS outside the policy (Windows 7, Vista, XP): only with orders for this host.
+    Windows 8 / 8.1 / 10 / 11 do not need it (policy 2026-12-09: they go to Windows 11 Enterprise).
 .PARAMETER Override
     Change tool in business hours on a machine nobody is using (default: refused). Needs -OverrideReason, and a typed
     OVERRIDE <HOST> at a console (without a console also -Yes). Written into the report. vmm only sends it when
@@ -126,7 +128,7 @@ param(
     [switch]$NoColor
 )
 
-$RepairVersion = '2.24.0'
+$RepairVersion = '2.25.0'
 $Script:Inv = [Globalization.CultureInfo]::InvariantCulture
 $Script:Report = New-Object System.Collections.ArrayList
 $Script:Summary = New-Object System.Collections.ArrayList
@@ -349,8 +351,8 @@ function Test-ChangeGate([string]$Name) {
         return $false
     }
     if ($DryRun) { return $true }
-    if ($Script:HostInfo.ProductType -eq 1 -and -not $AllowClientOs) {
-        Bad ('  Refused: ' + $Script:HostInfo.OS + ' is a client OS. Client OSes are not touched without orders (then add -AllowClientOs).')
+    if ($Script:HostInfo.ProductType -eq 1 -and -not (Test-ClientInPolicy $Script:HostInfo.OS) -and -not $AllowClientOs) {
+        Bad ('  Refused: ' + $Script:HostInfo.OS + ' is a client OS outside the policy (Windows 8 / 8.1 / 10 go to Windows 11 Enterprise). Not touched without orders (then add -AllowClientOs).')
         Add-Summary $Name 'REFUSED' 'client OS'
         return $false
     }
@@ -374,7 +376,8 @@ function Invoke-Check {
     $h = $Script:HostInfo
     $warn = 0
     Plain ('  Host     ' + $h.Name + ' | ' + $h.OS + ' | build ' + $h.Build + ' | edition ' + $h.Edition + $(if ($h.Core) { ' (Server Core)' } else { '' }) + ' | ' + $h.Arch)
-    if ($h.ProductType -eq 1) { Warn '  Client OS: change tools refuse to run here without orders (-AllowClientOs).' }
+    if ($h.ProductType -eq 1 -and -not (Test-ClientInPolicy $h.OS)) { Warn '  Client OS outside the policy: change tools refuse to run here without orders (-AllowClientOs).' }
+    elseif ($h.ProductType -eq 1) { Plain '  Client OS in the policy: goal Windows 11 Enterprise (Windows 10 2004 or later, TPM 2.0, UEFI + Secure Boot).' }
     if (Test-Admin) { Good '  Admin    yes' } else { Warn '  Admin    NO: run as administrator, else $WINDOWS.~BT and some checks cannot be read'; $warn++ }
     try {
         $c = @(Get-Wmi 'Win32_LogicalDisk' "DeviceID='C:'")[0]
@@ -799,8 +802,20 @@ function Get-WimImages([string]$Wim) {
     }
     $out
 }
+function Test-ClientInPolicy([string]$Os) {
+    # Client OS the upgrade policy covers (2026-12-09): Windows 8, 8.1, 10 and 11 (to Windows 11 Enterprise)
+    [bool]("$Os" -match '(?i)Windows (8|8\.1|10|11)\b')
+}
 function Select-WimImage($Images, $HostInfo) {
-    # Same edition (Standard / Datacenter) and installation type (Desktop Experience or Server Core) as this host
+    # Same edition and installation type as this host. Server: Standard / Datacenter, Desktop Experience or Core.
+    # Client: Pro / Enterprise / Education (the move to Enterprise is an edition change after the upgrade).
+    if ("$($HostInfo.OS)" -notmatch '(?i)Server') {
+        $ce = 'Pro'
+        if ("$($HostInfo.Edition) $($HostInfo.OS)" -match '(?i)Enterprise') { $ce = 'Enterprise' }
+        elseif ("$($HostInfo.Edition) $($HostInfo.OS)" -match '(?i)Education') { $ce = 'Education' }
+        foreach ($i in $Images) { if ($i.Name -match ('(?i)^Windows \d+(\.\d)? ' + $ce + '$')) { return $i } }
+        return $null
+    }
     $ed = 'Standard'; if ("$($HostInfo.Edition) $($HostInfo.OS)" -match '(?i)Datacenter') { $ed = 'Datacenter' }
     foreach ($i in $Images) {
         $desk = $i.Name -match '(?i)Desktop Experience'
@@ -838,7 +853,7 @@ function Invoke-Upgrade {
             }
         }
     }
-    if (-not $root) { Bad '  No setup media: stage the Windows Server ISO into C:\Temp (vmm staging), or give -IsoPath / -MediaPath.'; Add-Summary 'Upgrade' 'FAIL' 'no media'; return }
+    if (-not $root) { Bad '  No setup media: stage the Windows ISO of the next hop into C:\Temp (vmm staging), or give -IsoPath / -MediaPath.'; Add-Summary 'Upgrade' 'FAIL' 'no media'; return }
     $setup = JP $root 'setup.exe'
     if (-not $DryRun -and -not (Test-Path -LiteralPath $setup)) { Bad ('  ' + $setup + ' not found.'); Add-Summary 'Upgrade' 'FAIL' 'no setup.exe'; return }
     $idx = $ImageIndex

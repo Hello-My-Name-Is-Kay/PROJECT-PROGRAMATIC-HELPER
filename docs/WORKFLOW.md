@@ -1,4 +1,4 @@
-<!-- SUMMARY: VmMaintenance workflow: steps, Lisbon time rules, the four snapshot points and prune, blockers, daily target, Extractor steps. SECTIONS: OS policy:7-13 | Steps:14-42 | Time rules EuropeLisbon:43-63 | The four snapshot points pru:64-101 | Blockers:102-121 | Other workflows 2.19.0:122-128 | Daily target:129-134 | Inside the host the Extracto:135-155 -->
+<!-- SUMMARY: VmMaintenance workflow: steps, Lisbon time rules, the four snapshot points and prune, blockers, daily target, Extractor steps. SECTIONS: OS policy:7-15 | Steps:16-44 | Time rules EuropeLisbon:45-65 | The four snapshot points pru:66-103 | Blockers:104-123 | Other workflows 2190:124-130 | Daily target:131-136 | Inside the host the Extracto:137-158 -->
 # Workflow
 
 How one host moves from "imported" to "done", what the time rules allow, where snapshots
@@ -6,8 +6,10 @@ are taken and when they are pruned.
 
 ## OS policy
 
-Goal: Windows Server 2019 on every machine. Client OS (Windows 10/11...) is skipped unless an order
-is recorded (`vmm order`). Hosts already on 2019 or newer are left out. Management is warned about
+Goal (policy of 2026-12-09): Windows Server 2025 on every server, one supported in-place hop at a time with 2019
+as a milestone (2008 -> 2012 -> 2016 -> 2019 -> 2025); Windows 8 / 8.1 / 10 to Windows 11 Enterprise. Windows 7
+and older clients are skipped unless an order is recorded (`vmm order`). Hosts already on the target or newer
+are left out. Management is warned about
 Windows Server 2008 (not R2) and physical machines (`vmm policy -Notice`). Read-only steps run on every
 host; Stage and change steps only on hosts in scope.
 

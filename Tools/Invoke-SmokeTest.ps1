@@ -213,13 +213,25 @@ Test-Step 'Lisbon time zone id resolves (GMT Standard Time)' {
     [void][System.TimeZoneInfo]::FindSystemTimeZoneById('GMT Standard Time'); $true
 }
 
-Test-Step 'Policy: Windows 10 is skipped, 2008 (not R2) and physical warn, 2019 is at target' {
+Test-Step 'Policy 2026-12-09: Windows 10 in scope, Windows 7 skipped, 2019 goes on to 2025, 11 Enterprise and 2025 at target, warnings' {
     $r = & $m {
         $mk = { param($os, $plat) $h = New-VmmHostRecord -Name 'x'; $h.Platform = $plat; $h.Check = [pscustomobject]@{ OS = $os }; Get-VmmHostPolicy -Record $h }
-        @((& $mk 'Microsoft Windows 10 Pro' 'VMware').Scope, (& $mk 'Microsoft Windows Server 2019 Standard' 'Azure').Scope,
+        @((& $mk 'Microsoft Windows 10 Pro' 'VMware').Scope, (& $mk 'Microsoft Windows 7 Professional' 'VMware').Scope, (& $mk 'Microsoft Windows Server 2019 Standard' 'Azure').Scope,
+          (& $mk 'Microsoft Windows 11 Enterprise' 'Azure').Scope, (& $mk 'Microsoft Windows 11 Pro' 'Azure').Scope, (& $mk 'Microsoft Windows Server 2025 Datacenter' 'Azure').Scope,
           @((& $mk 'Microsoft Windows Server 2008 Enterprise' 'Physical').Warnings).Count, @((& $mk 'Microsoft Windows Server 2008 R2 Enterprise' 'VMware').Warnings).Count)
     }
-    Assert-Equal ($r -join ',') 'ClientOs,AtTarget,2,0' 'policy'
+    Assert-Equal ($r -join ',') 'InScope,ClientOs,InScope,AtTarget,InScope,AtTarget,2,0' 'policy'
+}
+Test-Step 'Roadmap hops: 2008 -> 2012 -> 2016 -> 2019 -> 2025, 2012 R2 -> 2019 -> 2025, 8.1 -> 10 -> 11; without milestone 2012 R2 -> 2025' {
+    $r = & $m {
+        $mx = Get-VmmSqlOsMatrix
+        @((Get-VmmOsHops -From '2008' -Target '2025' -Milestones '2019' -Matrix $mx).Hops -join '>'
+          (Get-VmmOsHops -From '2012R2' -Target '2025' -Milestones '2019' -Matrix $mx).Hops -join '>'
+          (Get-VmmOsHops -From '2008R2' -Target '2025' -Milestones '2019' -Matrix $mx).Hops -join '>'
+          (Get-VmmOsHops -From 'W81' -Target 'W11' -Matrix $mx).Hops -join '>'
+          (Get-VmmOsHops -From '2012R2' -Target '2025' -Matrix $mx).Hops -join '>')
+    }
+    Assert-Equal ($r -join ' | ') '2012>2016>2019>2025 | 2019>2025 | 2012R2>2019>2025 | W10>W11 | 2025' 'hops'
 }
 Test-Step 'Find-VmmPlaceholder finds nested <placeholder>' {
     Assert-Equal (& $m { Find-VmmPlaceholder -Value @{ A = @{ B = @('x', '<your-share>') } } }) '<your-share>' 'placeholder'
@@ -1065,7 +1077,7 @@ try {
         function script:Get-VmmTimeWindow { [pscustomobject]@{ ChangesAllowed = $script:WfWindow; ZoneTime = (Get-Date).ToUniversalTime(); ZoneLabel = 'Lisbon'; ZoneId = 'UTC'; NextChangeAt = [datetime]'2026-11-17T17:00:00'; UntilChangeText = '7h'; BusinessStart = '08:00'; BusinessEnd = '17:00'; Mode = 'Business' } }
         function script:Assert-VmmWindow { param($Class, $Target, [switch]$Override, $OverrideReason) if ("$OverrideReason".Length -lt 10) { throw 'short reason' }; $script:WfFleet.Overrides = @($script:WfFleet.Overrides) + [pscustomobject]@{ Target = $Target; Reason = $OverrideReason } }
         function script:Read-VmmPrompt { param($Prompt) if ($script:WfAnswers.Count) { $script:WfAnswers.Dequeue() } else { '' } }
-        function script:Get-VmmHostPolicy { param($Record) $sc = if ($Record.Check -and $Record.Check.OS -like '*Windows 10*') { 'ClientOs' } elseif ($Record.Check -and $Record.Check.OS -like '*2019*') { 'AtTarget' } else { 'InScope' }
+        function script:Get-VmmHostPolicy { param($Record) $sc = if ($Record.Check -and $Record.Check.OS -like '*Windows 7*') { 'ClientOs' } elseif ($Record.Check -and $Record.Check.OS -like '*2019*') { 'AtTarget' } else { 'InScope' }
             [pscustomobject]@{ Scope = $sc; Workable = $sc -eq 'InScope'; Why = "scope $sc"; Warnings = @(); Os = '' } }
         function script:New-WfHost { param([string]$Name, [string]$Os) $h = New-VmmHostRecord -Name $Name; if ($Os) { $h.Check = [pscustomobject]@{ OS = $Os } }; $script:WfFleet.Hosts = @($script:WfFleet.Hosts) + $h; $h }
     } $wfRoot
@@ -1141,7 +1153,7 @@ try {
             $b = (Resolve-VmmHostWorkflow -Record $h).Steps[1]
             $script:WfWindow = $true
             $c = (Resolve-VmmHostWorkflow -Record $h).Steps[1]
-            $cl = New-WfHost -Name 'tk-client' -Os 'Microsoft Windows 10 Pro'; (Initialize-VmmTicket -Record $cl).Workflow = 'wf-00000000a1'
+            $cl = New-WfHost -Name 'tk-client' -Os 'Microsoft Windows 7 Professional'; (Initialize-VmmTicket -Record $cl).Workflow = 'wf-00000000a1'
             $rc = Resolve-VmmHostWorkflow -Record $cl
             $tg = New-WfHost -Name 'tk-target' -Os 'Microsoft Windows Server 2019 Standard'
             $rt = Resolve-VmmHostWorkflow -Record $tg
@@ -1255,22 +1267,39 @@ try {
 # ---------------------------------------------------------------- Upgrade path (SQL/Windows next step)
 Write-Host ''
 Write-Host 'Upgrade path report' -ForegroundColor Cyan
-Test-Step 'SQL 2012 SP2 on 2008 R2 fr-FR: SQL SP4 (FRA) first, then 2012 R2 and 2019 ISOs in fr-FR' {
+Test-Step 'SQL 2012 SP2 on 2008 R2 fr-FR: SQL 2012 blocks 2025 only; SP4 (FRA), then 2012 R2 and 2019 go ahead, the 2025 hop waits' {
     $o = & $m {
         $rec = [pscustomobject]@{ Name = 'SMK-PATH'; Platform = 'Hyper-V'; Steps = [pscustomobject]@{}; History = @(); Blockers = @(); Baseline = $null
             Check = [pscustomobject]@{ OS = 'Microsoft Windows Server 2008 R2 Standard'; Build = '7601'; Lang = 'fr-FR'; PendingReboot = 'No'; Sql = 'MSSQLSERVER 11.2.5058.0 Standard Edition'; SqlLang = 'MSSQLSERVER=1036'; CheckedAt = '' } }
         $p = Get-VmmHostUpgradePath -Record $rec -NoBuildList
-        (@($p.Steps | ForEach-Object Kind) -join ',') + ' | ' + (@($p.Steps | Where-Object File | ForEach-Object File) -join ',')
+        (@($p.Steps | ForEach-Object Kind) -join ',') + ' | ' + (@($p.Steps | Where-Object File | ForEach-Object File) -join ',') + ' | ' + (@($p.Steps | Where-Object Kind -eq 'WindowsUpgrade' | ForEach-Object Blocking) -join ',')
     }
-    Assert-Equal $o 'SqlServicePack,WindowsUpgrade,WindowsUpgrade,SqlCumulativeUpdate | SQLServer2012SP4-KB4018073-x64-FRA.exe,Win_Server_2012R2_FR_FR.iso,Win_Server_2019_FR_FR.iso' 'path'
+    Assert-Equal $o 'SqlServicePack,WindowsUpgrade,WindowsUpgrade,SqlUpgrade,WindowsUpgrade | SQLServer2012SP4-KB4018073-x64-FRA.exe,Win_Server_2012R2_FR_FR.iso,Win_Server_2019_FR_FR.iso,Win_Server_2025_FR_FR.iso | False,False,True' 'path'
 }
-Test-Step 'SQL 2008 R2 on 2016: blocker (not supported on 2019), no service pack offered' {
+Test-Step 'SQL 2008 R2 on 2016: blocker (not supported on 2019), no service pack offered, both hops wait' {
     $o = & $m {
         $rec = [pscustomobject]@{ Name = 'SMK-PATH2'; Platform = 'Hyper-V'; Steps = [pscustomobject]@{}; History = @(); Blockers = @(); Baseline = $null
             Check = [pscustomobject]@{ OS = 'Microsoft Windows Server 2016 Standard'; Build = '14393'; Lang = 'en-US'; PendingReboot = 'No'; Sql = 'MSSQLSERVER 10.53.6000.34 Standard Edition'; CheckedAt = '' } }
         @((Get-VmmHostUpgradePath -Record $rec -NoBuildList).Steps | ForEach-Object Kind) -join ','
     }
-    Assert-Equal $o 'Blocker,WindowsUpgrade' 'kinds'
+    Assert-Equal $o 'Blocker,WindowsUpgrade,WindowsUpgrade' 'kinds'
+}
+Test-Step 'Windows 10 Pro 1909 on Azure: update to 22H2 first, hardware check, Azure Trusted Launch, Win_11 ISO, then the Enterprise edition change' {
+    $o = & $m {
+        $rec = [pscustomobject]@{ Name = 'SMK-W10'; Platform = 'Azure'; Steps = [pscustomobject]@{}; History = @(); Blockers = @(); Baseline = $null
+            Check = [pscustomobject]@{ OS = 'Microsoft Windows 10 Pro'; Build = '18363'; Lang = 'pt-PT'; PendingReboot = 'No'; Sql = 'none'; CheckedAt = ''
+                Inv = [pscustomobject]@{ Win11Ready = 'No (TPM 1.2)' } } }
+        $p = Get-VmmHostUpgradePath -Record $rec -NoBuildList
+        (@($p.Steps | ForEach-Object Kind) -join ',') + ' | ' + (@($p.Steps | Where-Object File | ForEach-Object File) -join ',') + ' | ' + $p.Path
+    }
+    Assert-Equal $o 'Prereq,Blocker,Check,WindowsUpgrade,EditionChange | Win_11_PT_PT.iso | Windows 10 -> Windows 11' 'path'
+}
+Test-Step 'Verify expects the next hop: 2016 -> Windows Server 2019, 2019 -> 2025, Windows 10 -> 11' {
+    $o = & $m {
+        $mk = { param($os) $h = New-VmmHostRecord -Name 'x'; $h.Baseline = [pscustomobject]@{ OS = $os; Build = '' }; Get-VmmExpectedOs -Record $h }
+        @((& $mk 'Microsoft Windows Server 2016 Standard'), (& $mk 'Microsoft Windows Server 2019 Standard'), (& $mk 'Microsoft Windows 10 Enterprise')) -join ','
+    }
+    Assert-Equal $o '*Windows Server 2019*,*Windows Server 2025*,*Windows 11*' 'expected'
 }
 
 # ---------------------------------------------------------------- Repair tools and colours (2.24.0)
