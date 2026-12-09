@@ -236,15 +236,38 @@ Describe 'Repair tools (laptop)' {
             } finally { $script:VmmConfig.Remove('Repair') }
         }
     }
-    It 'run on a host: a change tool on a client OS without orders is refused' {
+    It 'run on a host: a change tool on a client OS outside the policy (Windows 7) without orders is refused' {
         InModuleScope VmMaintenance {
-            $script:RprRec = [pscustomobject]@{ Name = 'RPRCLIENT'; Platform = 'Hyper-V'; Steps = [pscustomobject]@{}; Blockers = @(); Baseline = $null; Check = [pscustomobject]@{ OS = 'Microsoft Windows 10 Pro'; Build = '19045' } }
+            $script:RprRec = [pscustomobject]@{ Name = 'RPRCLIENT'; Platform = 'Hyper-V'; Steps = [pscustomobject]@{}; Blockers = @(); Baseline = $null; Check = [pscustomobject]@{ OS = 'Microsoft Windows 7 Professional'; Build = '7601' } }
             Mock Read-VmmStore { [pscustomobject]@{ Hosts = @($script:RprRec) } }
             Mock Get-VmmTimeWindow { [pscustomobject]@{ ChangesAllowed = $true; Mode = 'Weekend'; ZoneLabel = 'Lisbon'; ZoneTime = [datetime]'2026-12-12 12:00'; NextChangeAt = [datetime]'2026-12-12 12:00'; UntilChangeText = 'now' } }
             Mock Test-VmmTcpPort { throw 'must not be called' }
             { Invoke-VmmRepair -HostName RPRCLIENT -Tool Dism -Confirmed } | Should -Throw -ErrorId 'VmmRepairPolicy*'
             { Invoke-VmmRepair -HostName RPRCLIENT -Tool Dism -Confirmed -Override -OverrideReason 'not in use, owner confirmed' } | Should -Throw -ErrorId 'VmmRepairPolicy*'   # override never lifts the client-OS rule
         }
+    }
+    It 'run on a host: Windows 10 is in the upgrade policy (to Windows 11 Enterprise): the policy check passes' {
+        InModuleScope VmMaintenance {
+            $script:RprRec = [pscustomobject]@{ Name = 'RPRW10'; Platform = 'Hyper-V'; Steps = [pscustomobject]@{}; Blockers = @(); Baseline = $null; Check = [pscustomobject]@{ OS = 'Microsoft Windows 10 Pro'; Build = '19045' } }
+            Mock Read-VmmStore { [pscustomobject]@{ Hosts = @($script:RprRec) } }
+            Mock Get-VmmTimeWindow { [pscustomobject]@{ ChangesAllowed = $true; Mode = 'Weekend'; ZoneLabel = 'Lisbon'; ZoneTime = [datetime]'2026-12-12 12:00'; NextChangeAt = [datetime]'2026-12-12 12:00'; UntilChangeText = 'now' } }
+            Mock Test-VmmTcpPort { $false }
+            { Invoke-VmmRepair -HostName RPRW10 -Tool Dism -Confirmed 6>$null } | Should -Throw -ErrorId 'VmmRepairNoRoute*'
+        }
+    }
+    It 'host script: Windows 8 / 8.1 / 10 / 11 are in the policy, Windows 7 is not; a client gets the image of its own edition' {
+        Import-RepairFunction 'Test-ClientInPolicy'
+        Import-RepairFunction 'Select-WimImage'
+        foreach ($o in 'Microsoft Windows 8 Pro', 'Microsoft Windows 8.1 Enterprise', 'Microsoft Windows 10 Pro', 'Microsoft Windows 11 Pro') { Test-ClientInPolicy $o | Should -BeTrue }
+        Test-ClientInPolicy 'Microsoft Windows 7 Professional' | Should -BeFalse
+        $imgs = @(
+            [pscustomobject]@{ Index = 1; Name = 'Windows 11 Education' }
+            [pscustomobject]@{ Index = 2; Name = 'Windows 11 Enterprise' }
+            [pscustomobject]@{ Index = 3; Name = 'Windows 11 Pro' }
+            [pscustomobject]@{ Index = 4; Name = 'Windows 11 Pro for Workstations' }
+        )
+        (Select-WimImage $imgs (New-Object PSObject -Property @{ Edition = 'Professional'; OS = 'Microsoft Windows 10 Pro'; Core = $false })).Index | Should -Be 3
+        (Select-WimImage $imgs (New-Object PSObject -Property @{ Edition = 'Enterprise'; OS = 'Microsoft Windows 10 Enterprise'; Core = $false })).Index | Should -Be 2
     }
     It 'run on a host: no WinRM route = a specific error pointing to the RDP way' {
         InModuleScope VmMaintenance {

@@ -4,7 +4,7 @@ function Show-VmmSettingsScreen {
     param()
     $keys = @(
         @('Staging.SourceShare', 'Media repository: OS images at the root, one folder per host')
-        @('Staging.OsMediaVersion', 'Windows Server image version to stage (2019 = target)')
+        @('Staging.OsMediaVersion', 'Windows image to stage (Auto = each host''s next hop)')
         @('Downloads.CacheFolder', 'SQL update download cache (empty = <share>\_Downloads)')
         @('SqlUpdates.MaxBehind', 'SQL updates: empty = latest SP/CU, 1CU = one CU behind is fine')
         @('Collect.AutoImport', 'Import extractor result files from Desktop/Downloads at start')
@@ -31,6 +31,9 @@ function Show-VmmSettingsScreen {
         @('Workflow.LibraryPath', 'Shared library of workflows + known fixes (JSON on the share; workflow manager X/I)')
         @('Repair.AllowHoursOverride', 'false (default) = repair tools never change a host in business hours; true = -Override for machines not in use')
         @('Policy.SnapStartInBusinessHours', 'Start snapshot allowed in business hours (no downtime): true | false')
+        @('Policy.ServerTargetOs', 'Server goal (default *Server 2025*; milestones: Policy.ServerMilestones)')
+        @('Policy.ClientTargetOs', 'Client goal for Windows 8 / 8.1 / 10 (default *Windows 11*)')
+        @('Policy.ClientEdition', 'Client edition (default Enterprise)')
         @('Credentials.WindowsMode', 'Prompt (ask each session) | CurrentUser (no prompt)')
         @('Azure.UseDeviceAuthentication', 'Device-code sign-in instead of browser pop-up')
         @('Azure.DisableLoginPicker', 'Turn off the Az tenant/subscription picker')

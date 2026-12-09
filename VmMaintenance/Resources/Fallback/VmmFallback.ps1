@@ -23,8 +23,9 @@
     SNAPSHOT (-Snapshot, the default without a console): read-only. Writes one result file
     VMMF_<HOST>_<time>.txt (Key=Value, NOT encrypted) and the log into the work folder (C:\Temp\VmmFallback).
 
-    RULES (same as vmm): goal OS Windows Server 2019; a client OS (Windows 10/11) is never changed without
-    -Order "<reason>"; warnings for Server 2008 (not R2), physical machines, domain controllers and clusters;
+    RULES (same as vmm): servers go to Windows Server 2025 one supported hop at a time with 2019 as a milestone;
+    Windows 8 / 8.1 / 10 go to Windows 11 Enterprise; an older client OS (Windows 7, Vista, XP) is never changed
+    without -Order "<reason>"; warnings for Server 2008 (not R2), physical machines, domain controllers and clusters;
     Mon-Fri 08:00-17:00 Lisbon only reads and staging into C:\Temp; disk growth is done in Azure (VM
     deallocated, after a snapshot); patch and upgrade media come from a local folder only (nothing is ever
     downloaded); every change asks you to confirm the rollback snapshot/backup and, where management warnings
@@ -94,7 +95,7 @@ param(
     [switch]$Help
 )
 
-$FallbackVersion = '2.24.0'
+$FallbackVersion = '2.25.0'
 $ErrorActionPreference = 'Stop'
 $Script:SelfPath = $MyInvocation.MyCommand.Path
 $Script:Inv = [Globalization.CultureInfo]::InvariantCulture
@@ -207,6 +208,7 @@ function Test-Companion($Data) {
             if (-not (Test-IsNumber $e['Major'])) { $p += "SqlVersions entry ${i}: Major must be a number (10.5 for 2008 R2)." }
             if (-not (Test-IsText $e['Name']) -or -not $e['Name']) { $p += "SqlVersions entry ${i}: Name is missing." }
             if (-not (Test-IsText $e['OnTarget']) -or ($e['OnTarget'] -and $e['OnTarget'] -notmatch '^(RTM|SP\d+)$')) { $p += "SqlVersions entry ${i}: OnTarget must be '', RTM or SPn." }
+            if ($e.ContainsKey('OnMilestone') -and (-not (Test-IsText $e['OnMilestone']) -or ($e['OnMilestone'] -and $e['OnMilestone'] -notmatch '^(RTM|SP\d+)$'))) { $p += "SqlVersions entry ${i}: OnMilestone must be '', RTM or SPn." }
         }
     }
     if ($Data.ContainsKey('SqlUpgrade')) {
@@ -283,12 +285,14 @@ function Get-Policy($Facts, $Data, [string]$OrderReason) {
     $entry = Get-OsEntry $os $Data['OsPath']
     $scope = 'Unknown'; $why = "OS '$os' is not in the companion file's OsPath: guidance only."
     if (-not $os) { $why = 'The OS could not be read: guidance only.' }
-    elseif ($os -notlike '*Server*') {
+    elseif ($os -notlike '*Server*' -and -not $entry) {
         if ($OrderReason) { $scope = 'ClientOsOrdered'; $why = "Client OS ($os): changes allowed by order: $OrderReason" }
-        else { $scope = 'ClientOs'; $why = "Client OS ($os): not touched without orders (use -Order ""<reason>"")." }
+        else { $scope = 'ClientOs'; $why = "Client OS ($os) is outside the policy (Windows 8 / 8.1 / 10 -> Windows 11 Enterprise): not touched without orders (use -Order ""<reason>"")." }
+    } elseif ($os -notlike '*Server*' -and "$($entry['State'])" -eq 'Target' -and $Data['Settings']['ClientEdition'] -and $os -notlike ('*' + $Data['Settings']['ClientEdition'] + '*')) {
+        $scope = 'InScope'; $why = "$os`: change the edition to $($Data['Settings']['ClientEdition']) (product key or subscription activation, no reinstall)."
     } elseif ($entry) {
         switch ("$($entry['State'])") {
-            'Upgrade'     { $scope = 'InScope'; $why = "Upgrade towards $($Data['Settings']['TargetOs']): next hop $($entry['Next'])." }
+            'Upgrade'     { $scope = 'InScope'; $tg = $Data['Settings']['TargetOs']; if ($os -notlike '*Server*') { $tg = ("$($Data['Settings']['ClientTargetOs']) $($Data['Settings']['ClientEdition'])").Trim() }; $why = "Upgrade towards $tg`: next hop $($entry['Next']). $($entry['Note'])".Trim() }
             'Target'      { $scope = 'AtTarget'; $why = "Already on the target OS ($os): patch only." }
             'Newer'       { $scope = 'NewerThanTarget'; $why = "Newer than the target ($os): never downgraded, patch only." }
             'Unsupported' { $scope = 'Unsupported'; $why = "$($entry['Name']): $($entry['Note'])" }
@@ -301,7 +305,7 @@ function Get-Policy($Facts, $Data, [string]$OrderReason) {
     if ($Facts.Cluster -eq 'Yes') { $warn += 'Failover cluster node: OS upgrade and SQL patching are guidance only (rolling procedure).' }
     if ($Facts.Exchange -eq 'Yes') { $warn += 'Exchange server: in-place OS upgrade is not supported, guidance only.' }
     $changeOk = @('InScope', 'AtTarget', 'NewerThanTarget', 'ClientOsOrdered') -contains $scope
-    $osOk = ($scope -eq 'InScope') -and $Facts.DomainController -ne 'Yes' -and $Facts.Cluster -ne 'Yes' -and $Facts.Exchange -ne 'Yes'
+    $osOk = ($scope -eq 'InScope') -and $entry -and "$($entry['State'])" -eq 'Upgrade' -and $Facts.DomainController -ne 'Yes' -and $Facts.Cluster -ne 'Yes' -and $Facts.Exchange -ne 'Yes'
     New-Object PSObject -Property @{ Scope = $scope; Why = $why; Warnings = $warn; ChangeOk = $changeOk; OsUpgradeOk = $osOk; Entry = $entry }
 }
 function Get-SqlMajor([string]$Version) {
@@ -320,13 +324,20 @@ function Get-SqlVersionEntry($Major, $Data) {
     foreach ($e in @($Data['SqlVersions'])) { if ($null -ne $Major -and [double]$e['Major'] -eq [double]$Major) { return $e } }
     $null
 }
-function Get-SqlVerdict($Sql, $Data) {
-    # OK / PatchFirst (supported on the target OS once patched) / UpgradeFirst (not supported there) / Unknown
+function Get-SqlVerdict($Sql, $Data, [string]$OnOs) {
+    # OK / PatchFirst (supported on that OS once patched) / UpgradeFirst (not supported there) / Unknown.
+    # $OnOs = the OS of the coming hop; default: this host's next hop ($Script:Policy), else the target OS.
+    # A hop up to the milestone (Windows Server 2019) is judged on the OnMilestone column, the last hop on OnTarget.
+    if (-not $OnOs -and $Script:Policy -and $Script:Policy.Entry) { $OnOs = "$($Script:Policy.Entry['Next'])" }
+    $tg = "$($Data['Settings']['TargetOs'])"; $ms = "$($Data['Settings']['MilestoneOs'])"
+    $col = 'OnTarget'; $on = $tg
+    if ($OnOs -and $OnOs -ne $tg -and $ms) { $col = 'OnMilestone'; $on = $ms }
     $e = Get-SqlVersionEntry (Get-SqlMajor $Sql.Version) $Data
     if (-not $e) { return New-Object PSObject -Property @{ Verdict = 'Unknown'; Why = "Version $($Sql.Version) is not in SqlVersions."; Name = '' } }
-    if (-not $e['OnTarget']) { return New-Object PSObject -Property @{ Verdict = 'UpgradeFirst'; Why = "$($e['Name']) is not supported on $($Data['Settings']['TargetOs']). $($e['Note'])".Trim(); Name = $e['Name'] } }
-    if ((Get-LevelRank $Sql.Level) -lt (Get-LevelRank $e['OnTarget'])) { return New-Object PSObject -Property @{ Verdict = 'PatchFirst'; Why = "$($e['Name']) $($Sql.Level) needs $($e['OnTarget']) or later on $($Data['Settings']['TargetOs'])."; Name = $e['Name'] } }
-    New-Object PSObject -Property @{ Verdict = 'OK'; Why = "$($e['Name']) $($Sql.Level) is supported on $($Data['Settings']['TargetOs'])."; Name = $e['Name'] }
+    if (-not $e.ContainsKey($col)) { $col = 'OnTarget'; $on = $tg }
+    if (-not $e[$col]) { return New-Object PSObject -Property @{ Verdict = 'UpgradeFirst'; Why = "$($e['Name']) is not supported on $on. $($e['Note'])".Trim(); Name = $e['Name'] } }
+    if ((Get-LevelRank $Sql.Level) -lt (Get-LevelRank $e[$col])) { return New-Object PSObject -Property @{ Verdict = 'PatchFirst'; Why = "$($e['Name']) $($Sql.Level) needs $($e[$col]) or later on $on."; Name = $e['Name'] } }
+    New-Object PSObject -Property @{ Verdict = 'OK'; Why = "$($e['Name']) $($Sql.Level) is supported on $on."; Name = $e['Name'] }
 }
 function Get-SqlUpgradeOption($Sql, $Data) {
     $major = Get-SqlMajor $Sql.Version
@@ -1585,7 +1596,7 @@ function ConvertTo-ResultLines($Facts, $Policy, $Data, [string]$Kind) {
         if (-not $i) { continue }
         $tag = ''; if ($i.Bits -eq '32-bit') { $tag = ' (32-bit)' }
         $sqlShort += ($i.Name + ' ' + $i.Version + ' ' + $i.Edition + $tag)
-        $v = Get-SqlVerdict $i $Data
+        $v = Get-SqlVerdict $i $Data $(if ($Policy -and $Policy.Entry) { "$($Policy.Entry['Next'])" } else { '' })
         $l += ('SqlInstance=' + (@($i.Name, $i.Bits, $i.Version, $i.Level, $i.Update, $i.Edition, $i.Service, $i.Clustered, $i.Hadr, $i.Databases, @($i.Stale).Count, $v.Verdict) -join '|'))
         # Database names stay on screen only: the result file is not encrypted (db1, db2... in the order read)
         $k = 0
@@ -2163,9 +2174,9 @@ function Invoke-StepOsUpgrade([string]$Act) {
     foreach ($w in @($pol.Warnings)) { if ($w) { $extra += ('Warning: ' + $w) } }
     foreach ($i in @($f.Sql)) {
         if (-not $i) { continue }
-        $v = Get-SqlVerdict $i $Script:Data
-        if ($next -eq $s['TargetOs'] -and $v.Verdict -ne 'OK') { $extra += ('SQL ' + $i.Name + ': ' + $v.Why + ' Fix it before the OS upgrade.') }
-        elseif ($next -and $next -ne $s['TargetOs']) { $extra += ('SQL ' + $i.Name + ': check it is supported on ' + $next + ' (intermediate hop).') }
+        $v = Get-SqlVerdict $i $Script:Data $next
+        if (($next -eq $s['TargetOs'] -or $next -eq $s['MilestoneOs']) -and $v.Verdict -ne 'OK') { $extra += ('SQL ' + $i.Name + ': ' + $v.Why + ' Fix it before the OS upgrade.') }
+        elseif ($next -and $next -ne $s['TargetOs'] -and $next -ne $s['MilestoneOs']) { $extra += ('SQL ' + $i.Name + ': check it is supported on ' + $next + ' (intermediate hop).') }
     }
     foreach ($m in $media) { if ($m) { $extra += ('Media: ' + $m.Root + ' build ' + $m.Build + $(if ($m.Match) { ' (matches ' + $next + ')' } else { ' (NOT ' + $next + ', build ' + $nb + ' needed)' })) } }
     if (-not $media.Count -and $nb) { $extra += ('No setup media found: mount the ' + $next + ' ISO or extract it to ' + (Join-Path $Script:MediaRoot 'Os') + '.') }
@@ -2182,8 +2193,8 @@ function Invoke-StepOsUpgrade([string]$Act) {
     if (-not $auto) { Bad (' No unattended upgrade for ' + $next + ': guidance only (G).'); return 5 }
     if (@($f.PendingReboot).Count) { Bad ' A reboot is pending: reboot first.'; return 5 }
     if ($null -eq $f.CFreeGB -or $f.CFreeGB -lt $s['MinFreeGBOsUpgrade']) { Bad (' C: has {0} GB free, the upgrade needs {1} GB (step Disk).' -f $f.CFreeGB, $s['MinFreeGBOsUpgrade']); return 5 }
-    if ($next -eq $s['TargetOs']) {
-        foreach ($i in @($f.Sql)) { if ($i -and (Get-SqlVerdict $i $Script:Data).Verdict -ne 'OK') { Bad (' SQL ' + $i.Name + ' is not ready for ' + $next + ': run SqlPatch/SqlUpgrade first.'); return 5 } }
+    if ($next -eq $s['TargetOs'] -or $next -eq $s['MilestoneOs']) {
+        foreach ($i in @($f.Sql)) { if ($i -and (Get-SqlVerdict $i $Script:Data $next).Verdict -ne 'OK') { Bad (' SQL ' + $i.Name + ' is not ready for ' + $next + ': run SqlPatch/SqlUpgrade first.'); return 5 } }
     }
     if (-not $good) { Bad (' No ' + $next + ' setup media (build ' + $nb + ') found. Mount the ISO or extract it to ' + (Join-Path $Script:MediaRoot 'Os') + '.'); return 5 }
     $c = Confirm-Rollback 'OsUpgrade'; if ($c) { return $c }

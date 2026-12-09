@@ -81,7 +81,7 @@ function New-VmmFailureTicket {
         'Low'    { 'Low - a workaround exists; needed for the next maintenance round.' }
     }
     $what = if ($Activity) { & $clean $Activity } elseif ($sd) { $sd.Title } elseif ($Step) { $Step } else { 'A vmm maintenance action' }
-    $impact = if ($HostName) { "Maintenance of $target cannot continue$(if ($Step) { " at step '$Step'" }). The upgrade programme to $((Get-VmmSetting 'Policy.TargetOs' -Default 'Windows Server 2019') -replace '\*', '') is delayed for this machine." }
+    $impact = if ($HostName) { "Maintenance of $target cannot continue$(if ($Step) { " at step '$Step'" }). The upgrade programme ($((Get-VmmPolicyTarget).ServerName) for servers, $((Get-VmmPolicyTarget).ClientName) for clients) is delayed for this machine." }
               else { 'vmm cannot run this action for any machine until it is fixed: the daily maintenance target is at risk.' }
     $tried = @()
     try {

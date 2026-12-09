@@ -81,7 +81,7 @@ function Invoke-VmmRepair {
     if (-not [bool](Get-VmmSetting 'Schedule.AllowChangesOffHoursWeekdays' -Default $true)) { $argv += '-NoOffHoursWeekdays' }
     if ($DryRun) { $argv += '-DryRun' }
     if ($cat.Class -eq 'Change' -and -not $DryRun) { $argv += '-Yes' }   # confirmed here
-    if ($pol.Scope -eq 'ClientOsOrdered') { $argv += '-AllowClientOs' }
+    if ($pol.Scope -eq 'ClientOsOrdered') { $argv += '-AllowClientOs' }   # Windows 8/10/11 are in the policy: no flag needed
     if ($overridden) { $argv += @('-Override', '-OverrideReason', $OverrideReason) }
     foreach ($k in 'Source', 'IsoPath', 'MediaPath', 'Product') { $v = Get-Variable -Name $k -ValueOnly; if ($v) { $argv += @("-$k", "$v") } }
     if ($ImageIndex -gt 0) { $argv += @('-ImageIndex', "$ImageIndex") }

@@ -9,8 +9,11 @@
     SchemaVersion = 1
 
     Settings = @{
-        TargetOs              = 'Windows Server 2019'
-        TargetOsMatch         = '*Server 2019*'
+        TargetOs              = 'Windows Server 2025'
+        TargetOsMatch         = '*Server 2025*'
+        MilestoneOs           = 'Windows Server 2019'        # roadmap stop on the way to the target (OnMilestone column)
+        ClientTargetOs        = 'Windows 11'                 # clients (Windows 8 / 8.1 / 10) go to Windows 11 ...
+        ClientEdition         = 'Enterprise'                 # ... Enterprise
         # Business hours: only reads and staging into C:\Temp. Changes are allowed outside them.
         TimeZoneId            = 'GMT Standard Time'      # Windows id for Europe/Lisbon
         BusinessDays          = @('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday')
@@ -35,33 +38,44 @@
         DiskTiersGB           = @(64, 128, 256, 512, 1024)
     }
 
-    # First match wins (keep the R2 lines above the plain ones).
+    # First match wins (keep the R2 / 8.1 lines above the plain ones).
     # State: Upgrade = has a next hop, Target = goal reached, Newer = never downgraded, Unsupported = no in-place path.
-    # Source: learn.microsoft.com/windows-server/get-started/install-upgrade-migrate (checked 2026-11-16).
+    # Policy of 2026-12-09: servers to Windows Server 2025 with 2019 as a milestone (one supported hop at a time),
+    # Windows 8 / 8.1 / 10 to Windows 11 Enterprise. A client OS without a line here (Windows 7, Vista, XP) is not
+    # touched without -Order.
+    # Source: learn.microsoft.com/windows-server/get-started/upgrade-overview and
+    #         learn.microsoft.com/windows/whats-new/windows-11-requirements (checked 2026-12-09).
     OsPath = @(
-        @{ Match = '*Server 2025*';    Name = 'Windows Server 2025';    State = 'Newer';       Next = '';                      NextBuild = '';      Note = 'Newer than the target: never downgraded. Patch only.' }
-        @{ Match = '*Server 2022*';    Name = 'Windows Server 2022';    State = 'Newer';       Next = '';                      NextBuild = '';      Note = 'Newer than the target: never downgraded. Patch only.' }
-        @{ Match = '*Server 2019*';    Name = 'Windows Server 2019';    State = 'Target';      Next = '';                      NextBuild = '';      Note = 'Target reached. Keep it patched.' }
-        @{ Match = '*Server 2016*';    Name = 'Windows Server 2016';    State = 'Upgrade';     Next = 'Windows Server 2019';   NextBuild = '17763'; Note = 'One hop: 2016 to 2019.' }
-        @{ Match = '*Server 2012 R2*'; Name = 'Windows Server 2012 R2'; State = 'Upgrade';     Next = 'Windows Server 2019';   NextBuild = '17763'; Note = 'One hop: 2012 R2 to 2019 (supported directly).' }
-        @{ Match = '*Server 2012*';    Name = 'Windows Server 2012';    State = 'Upgrade';     Next = 'Windows Server 2016';   NextBuild = '14393'; Note = 'Two hops: 2012 to 2016, then 2016 to 2019 (2012 cannot go straight to 2019).' }
-        @{ Match = '*Server 2008 R2*'; Name = 'Windows Server 2008 R2'; State = 'Upgrade';     Next = 'Windows Server 2012 R2'; NextBuild = '9600'; Note = 'Two hops: 2008 R2 SP1 to 2012 R2, then 2012 R2 to 2019.' }
-        @{ Match = '*Server 2008*';    Name = 'Windows Server 2008';    State = 'Upgrade';     Next = 'Windows Server 2012';   NextBuild = '9200';  Note = 'Three hops (2012, 2016, 2019), only from 2008 SP2 x64. Warn management first; a rebuild is usually safer.' }
-        @{ Match = '*Server 2003*';    Name = 'Windows Server 2003';    State = 'Unsupported'; Next = '';                      NextBuild = '';      Note = 'No in-place path. Migrate to a new 2019 server.' }
+        @{ Match = '*Server 2025*';    Name = 'Windows Server 2025';    State = 'Target';      Next = '';                       NextBuild = '';      Note = 'Target reached. Keep it patched.' }
+        @{ Match = '*Server 2022*';    Name = 'Windows Server 2022';    State = 'Upgrade';     Next = 'Windows Server 2025';    NextBuild = '26100'; Note = 'One hop: 2022 to 2025.' }
+        @{ Match = '*Server 2019*';    Name = 'Windows Server 2019';    State = 'Upgrade';     Next = 'Windows Server 2025';    NextBuild = '26100'; Note = 'Milestone reached. One hop: 2019 to 2025.' }
+        @{ Match = '*Server 2016*';    Name = 'Windows Server 2016';    State = 'Upgrade';     Next = 'Windows Server 2019';    NextBuild = '17763'; Note = 'Two hops: 2016 to 2019 (milestone), then 2019 to 2025.' }
+        @{ Match = '*Server 2012 R2*'; Name = 'Windows Server 2012 R2'; State = 'Upgrade';     Next = 'Windows Server 2019';    NextBuild = '17763'; Note = 'Two hops: 2012 R2 to 2019 (milestone), then 2019 to 2025.' }
+        @{ Match = '*Server 2012*';    Name = 'Windows Server 2012';    State = 'Upgrade';     Next = 'Windows Server 2016';    NextBuild = '14393'; Note = 'Three hops: 2012 to 2016, 2016 to 2019 (milestone), 2019 to 2025 (2012 cannot go straight to 2019).' }
+        @{ Match = '*Server 2008 R2*'; Name = 'Windows Server 2008 R2'; State = 'Upgrade';     Next = 'Windows Server 2012 R2'; NextBuild = '9600';  Note = 'Three hops: 2008 R2 SP1 to 2012 R2, then 2019 (milestone), then 2025.' }
+        @{ Match = '*Server 2008*';    Name = 'Windows Server 2008';    State = 'Upgrade';     Next = 'Windows Server 2012';    NextBuild = '9200';  Note = 'Four hops (2012, 2016, 2019, 2025), only from 2008 SP2 x64. Warn management first; a rebuild is usually safer.' }
+        @{ Match = '*Server 2003*';    Name = 'Windows Server 2003';    State = 'Unsupported'; Next = '';                       NextBuild = '';      Note = 'No in-place path. Migrate to a new 2025 server.' }
+        @{ Match = '*Windows 11*';     Name = 'Windows 11';             State = 'Target';      Next = '';                       NextBuild = '';      Note = 'Target OS. If the edition is not Enterprise: change it with an Enterprise key or subscription activation (no reinstall).' }
+        @{ Match = '*Windows 10*';     Name = 'Windows 10';             State = 'Upgrade';     Next = 'Windows 11';             NextBuild = '26100'; Note = 'One hop to Windows 11 Enterprise. Needs Windows 10 2004 (build 19041) or later, TPM 2.0, UEFI + Secure Boot, a CPU on Microsoft''s list.' }
+        @{ Match = '*Windows 8.1*';    Name = 'Windows 8.1';            State = 'Upgrade';     Next = 'Windows 10';             NextBuild = '19045'; Note = 'Two hops: 8.1 to Windows 10 22H2, then Windows 11 (no direct path from 8.1).' }
+        @{ Match = '*Windows 8*';      Name = 'Windows 8';              State = 'Upgrade';     Next = 'Windows 8.1';            NextBuild = '9600';  Note = 'Three hops: 8 to 8.1, 8.1 to Windows 10 22H2, then Windows 11.' }
     )
 
-    # SQL Server major version -> name, and the lowest level supported on the target OS ('' = not supported there).
-    # Source: learn.microsoft.com/troubleshoot/sql/.../use-sql-server-in-windows (checked 2026-11-16, Windows Server 2019 column).
+    # SQL Server major version -> name, and the lowest level supported on the milestone (Windows Server 2019,
+    # OnMilestone: used for every hop up to it) and on the target OS (OnTarget). '' = not supported there.
+    # Source: learn.microsoft.com/troubleshoot/sql/general/sql-server-windows-8-later-versions (checked 2026-12-09,
+    # Windows Server 2025 column: SQL Server 2019, 2022 and 2025 only).
     SqlVersions = @(
-        @{ Major = 16; Name = 'SQL Server 2022';    OnTarget = 'RTM'; Note = '' }
-        @{ Major = 15; Name = 'SQL Server 2019';    OnTarget = 'RTM'; Note = '' }
-        @{ Major = 14; Name = 'SQL Server 2017';    OnTarget = 'RTM'; Note = '' }
-        @{ Major = 13; Name = 'SQL Server 2016';    OnTarget = 'SP3'; Note = '' }
-        @{ Major = 12; Name = 'SQL Server 2014';    OnTarget = 'SP3'; Note = '' }
-        @{ Major = 11; Name = 'SQL Server 2012';    OnTarget = 'SP4'; Note = 'Out of extended support.' }
-        @{ Major = 10.5; Name = 'SQL Server 2008 R2'; OnTarget = '';  Note = 'Not supported on Windows Server 2019: upgrade SQL before the OS.' }
-        @{ Major = 10; Name = 'SQL Server 2008';    OnTarget = '';    Note = 'Not supported on Windows Server 2019: upgrade SQL before the OS.' }
-        @{ Major = 9;  Name = 'SQL Server 2005';    OnTarget = '';    Note = 'Not supported on Windows Server 2019; no direct upgrade to 2016+. Migrate.' }
+        @{ Major = 17; Name = 'SQL Server 2025';    OnMilestone = 'RTM'; OnTarget = 'RTM'; Note = '' }
+        @{ Major = 16; Name = 'SQL Server 2022';    OnMilestone = 'RTM'; OnTarget = 'RTM'; Note = '' }
+        @{ Major = 15; Name = 'SQL Server 2019';    OnMilestone = 'RTM'; OnTarget = 'RTM'; Note = '' }
+        @{ Major = 14; Name = 'SQL Server 2017';    OnMilestone = 'RTM'; OnTarget = '';    Note = 'Not supported on Windows Server 2025 (fine on 2019, the milestone): upgrade SQL before the last hop.' }
+        @{ Major = 13; Name = 'SQL Server 2016';    OnMilestone = 'SP3'; OnTarget = '';    Note = 'Not supported on Windows Server 2025 (SP3 is fine on 2019, the milestone): upgrade SQL before the last hop.' }
+        @{ Major = 12; Name = 'SQL Server 2014';    OnMilestone = 'SP3'; OnTarget = '';    Note = 'Not supported on Windows Server 2025 (SP3 is fine on 2019, the milestone): upgrade SQL before the last hop.' }
+        @{ Major = 11; Name = 'SQL Server 2012';    OnMilestone = 'SP4'; OnTarget = '';    Note = 'Out of support; not supported on Windows Server 2025 (SP4 is fine on 2019, the milestone).' }
+        @{ Major = 10.5; Name = 'SQL Server 2008 R2'; OnMilestone = ''; OnTarget = '';  Note = 'Not supported on Windows Server 2016 or later: upgrade SQL before the OS.' }
+        @{ Major = 10; Name = 'SQL Server 2008';    OnMilestone = ''; OnTarget = '';    Note = 'Not supported on Windows Server 2016 or later: upgrade SQL before the OS.' }
+        @{ Major = 9;  Name = 'SQL Server 2005';    OnMilestone = ''; OnTarget = '';    Note = 'Not supported on Windows Server 2019 or 2025; no direct upgrade to 2016+. Migrate.' }
     )
 
     # In-place SQL version upgrades: from a major version at a minimum level, to these versions.

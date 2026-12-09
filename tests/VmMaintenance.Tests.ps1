@@ -128,13 +128,18 @@ Describe 'Config helpers' {
     }
 }
 
-Describe 'Get-VmmHostPolicy (Server 2019 goal)' {
+Describe 'Get-VmmHostPolicy (policy 2026-12-09: servers to 2025, Windows 8/10 to 11 Enterprise)' {
     It '<Os> on <Platform> -> <Scope>, warnings <Warn>' -TestCases @(
         @{ Os = 'Microsoft Windows Server 2016 Datacenter';    Platform = 'Azure';    Scope = 'InScope';         Warn = 0 }
-        @{ Os = 'Microsoft Windows Server 2019 Standard';      Platform = 'Azure';    Scope = 'AtTarget';        Warn = 0 }
-        @{ Os = 'Microsoft Windows Server 2022 Standard';      Platform = 'VMware';   Scope = 'NewerThanTarget'; Warn = 0 }
-        @{ Os = 'Microsoft Windows 10 Enterprise';             Platform = 'VMware';   Scope = 'ClientOs';        Warn = 0 }
-        @{ Os = 'Microsoft Windows 11 Pro';                    Platform = 'Physical'; Scope = 'ClientOs';        Warn = 1 }
+        @{ Os = 'Microsoft Windows Server 2019 Standard';      Platform = 'Azure';    Scope = 'InScope';         Warn = 0 }
+        @{ Os = 'Microsoft Windows Server 2022 Standard';      Platform = 'VMware';   Scope = 'InScope';         Warn = 0 }
+        @{ Os = 'Microsoft Windows Server 2025 Datacenter';    Platform = 'Azure';    Scope = 'AtTarget';        Warn = 0 }
+        @{ Os = 'Microsoft Windows Server 2028 Datacenter';    Platform = 'Azure';    Scope = 'NewerThanTarget'; Warn = 0 }
+        @{ Os = 'Microsoft Windows 10 Enterprise';             Platform = 'VMware';   Scope = 'InScope';         Warn = 0 }
+        @{ Os = 'Microsoft Windows 8.1 Pro';                   Platform = 'VMware';   Scope = 'InScope';         Warn = 0 }
+        @{ Os = 'Microsoft Windows 11 Pro';                    Platform = 'Physical'; Scope = 'InScope';         Warn = 1 }
+        @{ Os = 'Microsoft Windows 11 Enterprise';             Platform = 'Azure';    Scope = 'AtTarget';        Warn = 0 }
+        @{ Os = 'Microsoft Windows 7 Professional';            Platform = 'VMware';   Scope = 'ClientOs';        Warn = 0 }
         @{ Os = 'Microsoft Windows Server 2008 Standard';      Platform = 'VMware';   Scope = 'InScope';         Warn = 1 }
         @{ Os = 'Microsoft Windows Server 2008 R2 Standard';   Platform = 'Hyper-V';  Scope = 'InScope';         Warn = 0 }
         @{ Os = 'Microsoft Windows Server 2012 R2 Standard';   Platform = 'Physical'; Scope = 'InScope';         Warn = 1 }
@@ -148,6 +153,68 @@ Describe 'Get-VmmHostPolicy (Server 2019 goal)' {
         }
         $p.Scope | Should -Be $Scope
         @($p.Warnings).Count | Should -Be $Warn
+    }
+    It 'names the goal per kind: Windows Server 2025 for servers, Windows 11 Enterprise for clients' {
+        $p = InModuleScope VmMaintenance {
+            foreach ($os in 'Microsoft Windows Server 2016 Standard', 'Microsoft Windows 10 Pro') { $r = New-VmmHostRecord -Name 'k'; $r.Check = [pscustomobject]@{ OS = $os }; Get-VmmHostPolicy -Record $r }
+        }
+        "$($p[0].Kind)|$($p[0].Target)|$($p[1].Kind)|$($p[1].Target)" | Should -Be 'Server|Windows Server 2025|Client|Windows 11 Enterprise'
+    }
+    It 'follows the config (new keys) and ignores the old 2019 keys, listing them' {
+        InModuleScope VmMaintenance {
+            $saved = $script:VmmConfig
+            try {
+                $script:VmmConfig = @{ Policy = @{ TargetOs = '*Server 2019*'; ClientOs = @('*Windows 10*') } }
+                $r = New-VmmHostRecord -Name 'k'; $r.Check = [pscustomobject]@{ OS = 'Microsoft Windows 10 Pro' }
+                (Get-VmmHostPolicy -Record $r).Scope | Should -Be 'InScope'
+                (Get-VmmPolicyTarget).OldKeys | Should -Be @('Policy.TargetOs', 'Policy.ClientOs')
+                $script:VmmConfig = @{ Policy = @{ ServerTargetOs = '*Server 2019*'; ClientExcludedOs = @('*Windows 10*') } }
+                $r.Check = [pscustomobject]@{ OS = 'Microsoft Windows Server 2019 Standard' }
+                (Get-VmmHostPolicy -Record $r).Scope | Should -Be 'AtTarget'
+                $r.Check = [pscustomobject]@{ OS = 'Microsoft Windows 10 Pro' }
+                (Get-VmmHostPolicy -Record $r).Scope | Should -Be 'ClientOs'
+            } finally { $script:VmmConfig = $saved }
+        }
+    }
+}
+
+Describe 'Get-VmmOsHops (roadmap: one supported in-place hop at a time, milestone 2019)' {
+    It '<From> -> <Target> (milestones <Ms>) = <Want>' -TestCases @(
+        @{ From = '2008';   Target = '2025'; Ms = '2019'; Want = '2012>2016>2019>2025'; Reach = $true }
+        @{ From = '2008R2'; Target = '2025'; Ms = '2019'; Want = '2012R2>2019>2025';    Reach = $true }
+        @{ From = '2012';   Target = '2025'; Ms = '2019'; Want = '2016>2019>2025';      Reach = $true }
+        @{ From = '2012R2'; Target = '2025'; Ms = '2019'; Want = '2019>2025';           Reach = $true }
+        @{ From = '2016';   Target = '2025'; Ms = '2019'; Want = '2019>2025';           Reach = $true }
+        @{ From = '2019';   Target = '2025'; Ms = '2019'; Want = '2025';                Reach = $true }
+        @{ From = '2022';   Target = '2025'; Ms = '2019'; Want = '2025';                Reach = $true }
+        @{ From = '2016';   Target = '2025'; Ms = '';     Want = '2025';                Reach = $true }
+        @{ From = '2025';   Target = '2025'; Ms = '2019'; Want = '';                    Reach = $true }
+        @{ From = 'W8';     Target = 'W11';  Ms = '';     Want = 'W81>W10>W11';         Reach = $true }
+        @{ From = 'W10';    Target = 'W11';  Ms = '';     Want = 'W11';                 Reach = $true }
+        @{ From = 'W10';    Target = '2025'; Ms = '';     Want = '';                    Reach = $false }
+    ) {
+        $h = InModuleScope VmMaintenance -Parameters @{ From = $From; Target = $Target; Ms = $Ms } {
+            Get-VmmOsHops -From $From -Target $Target -Milestones @($Ms | Where-Object { $_ })
+        }
+        ($h.Hops -join '>') | Should -Be $Want
+        $h.Reach | Should -Be $Reach
+    }
+    It 'maps client captions to keys and builds client ISO names' {
+        InModuleScope VmMaintenance {
+            ConvertTo-VmmOsKey 'Microsoft Windows 10 Enterprise' | Should -Be 'W10'
+            ConvertTo-VmmOsKey 'Microsoft Windows 8.1 Pro' | Should -Be 'W81'
+            ConvertTo-VmmOsKey 'Microsoft Windows 11 Pro' | Should -Be 'W11'
+            ConvertTo-VmmOsMediaVersion 'W11' -Lang 'fr-FR' | Should -Be 'Win_11_FR_FR.iso'
+            ConvertTo-VmmOsMediaVersion '2012R2' -Lang 'en-US' | Should -Be 'Win_Server_2012R2_EN_US.iso'
+        }
+    }
+    It 'SQL Server 2017 is not supported on Windows Server 2025 (Microsoft table), 2019 and later are' {
+        InModuleScope VmMaintenance {
+            $mx = Get-VmmSqlOsMatrix
+            $mx.Sql['14'].MinSp.ContainsKey('2025') | Should -BeFalse
+            foreach ($k in '15', '16', '17') { $mx.Sql[$k].MinSp.ContainsKey('2025') | Should -BeTrue }
+            $mx.Sql['13'].MinSp.ContainsKey('W11') | Should -BeFalse
+        }
     }
 }
 
@@ -248,10 +315,10 @@ Describe 'Server inventory' {
     AfterAll { InModuleScope VmMaintenance { $script:VmmConfig = $script:SavedCfg3 } }
 
     It 'has the 24 columns in the agreed order, each with help' {
-        $want = 'Hostname,Domain,IPAddress,OS Version,Company,Perimeter,Localisation,Phase,Server Owner,Assigned Technician,Actions to be executed,Execution Date,Windows License,QUALYS Cloud AGENT,CrowdStrike Agent,Zabbix,IVANTI,LANSWEEPER AGENT,TLS 1.0-1.1 DISABLED,Actions Status,Domain controller,SQL Present,Comments,Aplication' -split ','
+        $want = 'Hostname,Domain,IPAddress,OS Version,Company,Perimeter,Localisation,Phase,Server Owner,Assigned Technician,Actions to be executed,Execution Date,Windows License,QUALYS Cloud AGENT,CrowdStrike Agent,Zabbix,IVANTI,LANSWEEPER AGENT,TLS 1.0-1.1 DISABLED,Actions Status,Domain controller,SQL Present,Windows 11 ready,Comments,Aplication' -split ','
         $cat = @(InModuleScope VmMaintenance { Get-VmmInventoryCatalog -Refresh })
         ($cat | ForEach-Object Header) | Should -Be $want
-        @($cat | ForEach-Object Key | Sort-Object -Unique).Count | Should -Be 24
+        @($cat | ForEach-Object Key | Sort-Object -Unique).Count | Should -Be 25
         @($cat | Where-Object { -not $_.Help }).Count | Should -Be 0
         (@($cat | Where-Object { $_.Services.Count }) | ForEach-Object Key) | Should -Be @('Qualys', 'CrowdStrike', 'Zabbix', 'Ivanti', 'LansweeperAgent')
     }

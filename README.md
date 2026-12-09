@@ -1,7 +1,7 @@
-<!-- SUMMARY: VmMaintenance: Windows PowerShell fleet console (vmm) + remote host Extractor for pre-upgrade server maintenance; hosts as tickets with counters, workflow manager (DEFAULT + own workflows), guided RDP steps, known fixes, tickets for IT, host runbook; encrypted store, no stored credentials, environment-agnostic, GitHub updates/issues/PRs; 24-column server inventory; live log pane on every screen, encrypted day logs, next SQL/Windows step per host (vmm path); repair tools for failed upgrades (VmmRepair.ps1); colour presets + RGB; maintenance tools; TL;DR at the top. SECTIONS: TLDR:6-40 | Overview:41-59 | At a glance:60-76 | Quick start:77-100 | Adding machines external dat:101-123 | Media repository:124-152 | Server inventory:153-186 | Snapshot terminal first hand:187-202 | Hands-on staging over RDP RD:203-225 | Extractor the program on the:226-287 | Last fallback no vmm no lapt:288-315 | Console UI:316-365 | CLI:366-445 | GitHub integration:446-462 | OS policy:463-477 | SQL and Windows upgrade path:478-508 | Repair tools failed upgrade:509-550 | Colours:551-564 | Workflow per host:565-587 | Directory tree:588-622 | Where your data lives never:623-642 | Testing:643-656 | Errors:657-671 | Public repository and licenc:672-685 | Future your work AI model wi:686-696 -->
+<!-- SUMMARY: VmMaintenance: Windows PowerShell fleet console (vmm) + remote host Extractor for pre-upgrade server maintenance; hosts as tickets with counters, workflow manager (DEFAULT + own workflows), guided RDP steps, known fixes, tickets for IT, host runbook; encrypted store, no stored credentials, environment-agnostic, GitHub updates/issues/PRs; 24-column server inventory; live log pane on every screen, encrypted day logs, next SQL/Windows step per host (vmm path); repair tools for failed upgrades (VmmRepair.ps1); colour presets + RGB; maintenance tools; TL;DR at the top. SECTIONS: TLDR:6-40 | Overview:41-59 | At a glance:60-76 | Quick start:77-100 | Adding machines external dat:101-123 | Media repository:124-152 | Server inventory:153-186 | Snapshot terminal first hand:187-202 | Hands-on staging over RDP RD:203-225 | Extractor the program on the:226-287 | Last fallback no vmm no lapt:288-315 | Console UI:316-365 | CLI:366-445 | GitHub integration:446-462 | OS policy:463-500 | SQL and Windows upgrade path:501-531 | Repair tools failed upgrade:532-573 | Colours:574-587 | Workflow per host:588-610 | Directory tree:611-645 | Where your data lives never:646-665 | Testing:666-679 | Errors:680-694 | Public repository and licenc:695-708 | Future your work AI model wi:709-719 -->
 # VmMaintenance
 
-**Creator:** Kay (GitHub: Hello-My-Name-Is-Kay) &nbsp;|&nbsp; **Version:** 2.24.0 (alpha) &nbsp;|&nbsp; **This file:** 2026-12-09
+**Creator:** Kay (GitHub: Hello-My-Name-Is-Kay) &nbsp;|&nbsp; **Version:** 2.25.0 (alpha) &nbsp;|&nbsp; **This file:** 2026-12-09
 
 ## TL;DR
 
@@ -9,14 +9,14 @@
 - **Workflow manager (2.19.0):** `K` in the menu. Workflows are lists of actions: **Full maintenance** (the ten steps) is the **DEFAULT**, **Read-only snapshot** groups the non-invasive checks; create, copy, rename, delete your own, pick the default (`S`). Actions (ReadOnly / Staging / Change, in groups) are created, edited, copied, deleted in the action library; steps are added, removed and moved per workflow or per ticket.
 - **When a step fails:** paste what happened; vmm shows the **known fixes** other technicians recorded for that step, best first, each as a dialogue (it fixed it / it did not). Nothing helped: record your own fix for the next person, or write a **ticket for the IT person who can fix it** (`T`, also after any failed action): a ready-to-send text with summary, what was attempted, exact error, likely cause, requested action (for Azure: the role and its scope), impact and urgency, saved under `Reports\Tickets` and on the clipboard. You send it; vmm never e-mails. Share known fixes and workflows through a sanitized library on the network share (`Workflow.LibraryPath`).
 - **RDP-only hosts:** `B` on a ticket builds a **host runbook** (`.ps1` + `.cmd`): paste both on the RDP desktop, double-click the `.cmd`, and it walks the person through the same workflow on the host (PowerShell 2.0+), with the known fixes inside; it writes one `VMMW_<HOST>_<time>.txt` back (`I` imports it).
-- **Goal:** every server on **Windows Server 2019**. Windows 10/11 and other client OS are skipped unless ordered (`vmm order`).
+- **Goal (policy of 2026-12-09, 2.25.0):** every server on **Windows Server 2025**, one supported in-place hop at a time with **2019 as a milestone** (2008 -> 2012 -> 2016 -> 2019 -> 2025; 2012 R2 / 2016 -> 2019 -> 2025). Windows 8 / 8.1 / 10 go to **Windows 11 Enterprise** (Windows 11 Pro = edition change only). Windows 7 and older clients are skipped unless ordered (`vmm order`).
 - **Warn management** about Windows Server 2008 (not R2; 2008 R2 is fine) and physical machines: `vmm policy -Notice`.
 - **Business hours, Mon-Fri 08:00-17:00 Lisbon:** read-only checks and staging into `C:\Temp` only. Changes off-hours and weekends.
 - **Disk expansion** (Azure) is after hours only, no override: the VM is shut down, the disk resized, the VM started.
 - **Install:** `Get-ChildItem -Recurse . | Unblock-File` then `powershell -ExecutionPolicy Bypass -File .\Install.ps1`, then `vmm` or the **VM Maintenance** desktop shortcut. Runs from any folder; the installed copy does not depend on it.
 - **Test first:** `.\Tools\Invoke-SmokeTest.ps1`. GitHub checks pass on Windows PowerShell 5.1 and 7 (278 smoke checks, 99 Pester tests); real hosts, Azure, VPN and the UI are not tested yet.
 - **New machines:** a CSV with three columns, *hostname or FQDN, domain, IP* (`,` or `;`, header optional). `0` in the menu (drag the file, or Enter to browse; preview, then confirm) or `vmm import -Path hosts.csv`. The check then connects by FQDN, or by IP when the name does not resolve.
-- **Media repository** (`Staging.SourceShare`): Windows Server images at the root (`Win_Server_2019_FR_FR.iso`), one folder per host for its own files (SQL Server updates). Each host gets the 2019 image **in its install language** plus its folder. `vmm media` shows what is there and what is missing.
+- **Media repository** (`Staging.SourceShare`): Windows Server images at the root (`Win_Server_2019_FR_FR.iso`), one folder per host for its own files (SQL Server updates). Each host gets the image of its **next hop** (2019, 2025, Windows 11...) **in its install language** plus its folder (`Staging.OsMediaVersion = Auto`). `vmm media` shows what is there and what is missing.
 - **Snapshot, terminal first:** `vmm snapshot` reads every host from the laptop (DCOM, then WinRM, then WinRM-SSL), read-only. Only hosts where every route fails need hands-on: vmm then builds the Extractor, which is snapshot-only and writes one encrypted file on the host desktop, nothing else. `vmm access` shows the route per host.
 - **Terminal copy failed? Hands-on with checks:** when Stage cannot copy to a host (admin share closed, access denied), vmm offers to continue over **RDP, RDM (Devolutions Remote Desktop Manager) or RDCMan**: it opens the client you pick, puts a copy-and-check script on the clipboard, lists every file for `C:\Temp` with size and SHA256, and when you come back (`V`) **verifies the files on the host** before Stage is marked done. `T` on a host, or `vmm handoff -HostName x`; `vmm rdp -HostName x` just opens a session. No account or password is passed to the client or saved.
 - **Look:** deep iceberg blue: blue-black background, ice-tinted text, deep iceberg top bar, key bar and selected row, iceberg titles; green, orange and red only for statuses (a small block in front of each row, the text stays neutral). 24-bit colour where the console takes it, 16 colours otherwise (`UI.TrueColor`), `--no-color` for none, `UI.DeepBackground = $false` for a black background.
@@ -205,7 +205,7 @@ on the host for a moment; `Fleet.WindowsLicence = $false` skips it.
 When vmm cannot copy the staging files to a host from the terminal (the admin share `\\host\C$` is closed,
 access is denied, the copy breaks) and the alternatives already failed, the Stage step offers to go on by hand
 (`Handoff.Offer = Ask`). You can also start it yourself: `T` on a host or on the Stage guide, or
-`vmm handoff -HostName x`. Policy and time rules are the same as Stage: client OS only with an order, and in
+`vmm handoff -HostName x`. Policy and time rules are the same as Stage: a client OS outside the policy (Windows 7 and older) only with an order, and in
 business hours only into `C:\Temp`.
 
 | # | Who | What |
@@ -462,14 +462,37 @@ PowerShell 5.1 and PowerShell 7 for every push and pull request.
 
 ## OS policy
 
+Policy of 2026-12-09 (Kay): servers 2008 and later go to **Windows Server 2025**, clients Windows 8 / 8.1 / 10 to
+**Windows 11 Enterprise**. Servers move one supported in-place hop at a time and stop at the **2019 milestone**:
+
+| From | Hops (vmm path) | Why |
+|---|---|---|
+| 2008 (SP2 x64) | 2012 -> 2016 -> 2019 -> 2025 | 2012 cannot go straight to 2019 (Microsoft table: 2012 -> 2012 R2 or 2016) |
+| 2008 R2 (SP1) | 2012 R2 -> 2019 -> 2025 | 2008 / 2008 R2 hops are the older guidance: warn management, a rebuild can be better |
+| 2012 R2, 2016 | 2019 -> 2025 | Microsoft allows 2012 R2 / 2016 -> 2025 directly; the roadmap keeps 2019 as a stop |
+| 2019, 2022 | 2025 | |
+| Windows 8 / 8.1 | 8.1 -> 10 -> 11 | No direct path to Windows 11 |
+| Windows 10 | 11 | Needs Windows 10 2004 (build 19041) or later, TPM 2.0, UEFI + Secure Boot, a CPU on Microsoft's list |
+
 | Host OS / platform | Scope | What the tool does |
 |---|---|---|
-| Windows Server 2019 (`Policy.TargetOs`) | AtTarget | Nothing to upgrade; left out of the queue |
-| Server 2022 / 2025 | NewerThanTarget | Never downgraded; left out |
-| Windows 10, 11 and other client OS | ClientOs | Not touched: change steps refused, left out of the queue. `vmm order -HostName x -Reason "..."` puts it in scope (logged) |
-| Windows Server 2008 (not R2) | InScope + warning | Management warning: no direct in-place path to 2019 |
-| Windows Server 2008 R2, 2012 (R2), 2016 | InScope | Normal workflow |
+| Windows Server 2025 (`Policy.ServerTargetOs`) | AtTarget | Nothing to upgrade; left out of the queue |
+| A later Windows Server (2028...) | NewerThanTarget | Never downgraded; left out |
+| Windows 11 Enterprise (`Policy.ClientTargetOs` + `Policy.ClientEdition`) | AtTarget | Nothing to upgrade |
+| Windows 11 Pro / Education | InScope | Edition change to Enterprise (key or subscription activation, no reinstall) |
+| Windows 8, 8.1, 10 (`Policy.ClientUpgradeOs`) | InScope | Upgrade to Windows 11 Enterprise; `vmm path` checks the build, the hardware (Extractor column *Windows 11 ready*) and, on Azure, Trusted Launch |
+| Windows 7, Vista, XP (`Policy.ClientExcludedOs`) | ClientOs | Not touched: change steps refused, left out of the queue. `vmm order -HostName x -Reason "..."` puts it in scope (logged) |
+| Windows Server 2008 (not R2) | InScope + warning | Management warning: no path in Microsoft's current tables |
+| Windows Server 2008 R2, 2012 (R2), 2016, 2019, 2022 | InScope | Normal workflow, hop by hop |
 | Physical machine | InScope + warning | Management warning: no Azure snapshot or disk resize |
+
+Settings (2.25.0 renamed them so an old config cannot keep the 2019 goal by accident; `vmm policy` names old keys
+still in your config): `Policy.ServerTargetOs` (`*Server 2025*`), `Policy.ServerMilestones` (`@('2019')`, empty =
+the shortest supported path), `Policy.ClientTargetOs` (`*Windows 11*`), `Policy.ClientEdition` (`Enterprise`),
+`Policy.ClientUpgradeOs`, `Policy.ClientExcludedOs`. `Staging.OsMediaVersion = Auto` stages the image of each host's
+**next** hop (`Win_Server_2019_FR_FR.iso`, `Win_Server_2025_FR_FR.iso`, `Win_11_FR_FR.iso`); Verify expects that hop
+(`Upgrade.ExpectedOs` empty). SQL Server on Windows Server 2025: 2019, 2022 and 2025 only (not 2017 or older), so
+`vmm path` puts the SQL upgrade right before the hop to 2025 and lets the hops up to 2019 go ahead.
 
 `vmm policy` lists the scope of every host; `vmm policy -Notice` writes the management note, copies it
 and records your Sent / Later / Bypass answer. The daily report has Policy, ManagementWarning and
@@ -511,7 +534,7 @@ it into the e-mail) and `.csv` (one row per step) to `Reports\UpgradePath`. You 
 For a failed in-place upgrade (for example `0x8007001F - 0x20006`, SAFE_OS / REPLICATE_OC). The host program is
 `Resources\Repair\VmmRepair.ps1` (single file, PowerShell 2.0 to 7, ASCII); `R` in the main menu or `F` on a host
 opens the menu on the laptop. The script enforces the rules itself: Lisbon business hours (Mon-Fri 08:00-17:00)
-allow only the read-only tools; change tools need a typed confirmation, are refused on a client OS without orders,
+allow only the read-only tools; change tools need a typed confirmation, are refused on a client OS outside the policy (Windows 7 and older) without orders,
 without administrator rights, while setup runs or a restart is pending. Take a snapshot before a change tool.
 Messages show the time in Lisbon, France (one hour ahead) and on the host.
 
@@ -676,7 +699,7 @@ paths, user names or passwords. Every real value lives only on the user's own ma
 (`%APPDATA%\VmMaintenance\config.psd1` and the server lists), and credentials are asked for each session and never
 stored. CI runs a leak scan over every file and the full git history on each push.
 
-VmMaintenance is **alpha** software for Windows Server maintenance (target Windows Server 2019, Azure VMs, SQL
+VmMaintenance is **alpha** software for Windows Server maintenance (target Windows Server 2025 through 2019, Windows 11 Enterprise for clients, Azure VMs, SQL
 Server). It changes servers only inside the rules described above and only after a person confirms; read
 [docs/SECURITY.md](docs/SECURITY.md) and [docs/RELEASE.md](docs/RELEASE.md) before using it on real hosts. Use it at
 your own risk.
@@ -692,4 +715,4 @@ model), signed in with your work account. Every change would come back as a diff
 in the console; no credentials, and no write access outside the vmm config and reports folders.
 Details and the access request text: [docs/AI.md](docs/AI.md).
 
-_Last updated: 2026-12-09 13:00 UTC_
+_Last updated: 2026-12-09 15:30 UTC_

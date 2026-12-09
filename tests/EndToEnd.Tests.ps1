@@ -34,15 +34,15 @@ BeforeAll {
         @{ Name = 'E2E-S2008';   Caption = ('Microsoft' + $r + ' Windows Server' + $r + ' 2008 Standard '); Version = '6.0.6002'; Build = '6002'; PT = 3; Scope = 'InScope'; Warn = 'Server 2008 (not R2)' }
         @{ Name = 'E2E-S2012R2'; Caption = 'Microsoft Windows Server 2012 R2 Datacenter'; Version = '6.3.9600'; Build = '9600'; PT = 3; Scope = 'InScope' }
         @{ Name = 'E2E-S2016';   Caption = 'Microsoft Windows Server 2016 Standard'; Version = '10.0.14393'; Build = '14393'; PT = 2; Scope = 'InScope' }
-        @{ Name = 'E2E-S2019';   Caption = 'Microsoft Windows Server 2019 Datacenter'; Version = '10.0.17763'; Build = '17763'; PT = 3; Scope = 'AtTarget' }
-        @{ Name = 'E2E-S2022';   Caption = 'Microsoft Windows Server 2022 Standard'; Version = '10.0.20348'; Build = '20348'; PT = 3; Scope = 'NewerThanTarget' }
-        @{ Name = 'E2E-S2025';   Caption = 'Microsoft Windows Server 2025 Datacenter'; Version = '10.0.26100'; Build = '26100'; PT = 3; Scope = 'NewerThanTarget' }
+        @{ Name = 'E2E-S2019';   Caption = 'Microsoft Windows Server 2019 Datacenter'; Version = '10.0.17763'; Build = '17763'; PT = 3; Scope = 'InScope' }
+        @{ Name = 'E2E-S2022';   Caption = 'Microsoft Windows Server 2022 Standard'; Version = '10.0.20348'; Build = '20348'; PT = 3; Scope = 'InScope' }
+        @{ Name = 'E2E-S2025';   Caption = 'Microsoft Windows Server 2025 Datacenter'; Version = '10.0.26100'; Build = '26100'; PT = 3; Scope = 'AtTarget' }
         @{ Name = 'E2E-S2029';   Caption = 'Microsoft Windows Server 2029 Datacenter'; Version = '10.0.31000'; Build = '31000'; PT = 3; Scope = 'NewerThanTarget' }
-        @{ Name = 'E2E-SSAC';    Caption = 'Microsoft Windows Server Datacenter'; Version = '10.0.19042'; Build = '19042'; PT = 3; Scope = 'NewerThanTarget' }
+        @{ Name = 'E2E-SSAC';    Caption = 'Microsoft Windows Server Datacenter'; Version = '10.0.19042'; Build = '19042'; PT = 3; Scope = 'InScope' }   # Semi-Annual Channel 20H2: older than 2025
         @{ Name = 'E2E-W7';      Caption = 'Microsoft Windows 7 Professional '; Version = '6.1.7601'; Build = '7601'; PT = 1; Scope = 'ClientOs' }
-        @{ Name = 'E2E-W81';     Caption = 'Microsoft Windows 8.1 Pro'; Version = '6.3.9600'; Build = '9600'; PT = 1; Scope = 'ClientOs' }
-        @{ Name = 'E2E-W10';     Caption = 'Microsoft Windows 10 Enterprise'; Version = '10.0.19045'; Build = '19045'; PT = 1; Scope = 'ClientOs' }
-        @{ Name = 'E2E-W11';     Caption = 'Microsoft Windows 11 Pro'; Version = '10.0.26100'; Build = '26100'; PT = 1; Scope = 'ClientOs' }
+        @{ Name = 'E2E-W81';     Caption = 'Microsoft Windows 8.1 Pro'; Version = '6.3.9600'; Build = '9600'; PT = 1; Scope = 'InScope' }
+        @{ Name = 'E2E-W10';     Caption = 'Microsoft Windows 10 Enterprise'; Version = '10.0.19045'; Build = '19045'; PT = 1; Scope = 'InScope' }
+        @{ Name = 'E2E-W11';     Caption = 'Microsoft Windows 11 Pro'; Version = '10.0.26100'; Build = '26100'; PT = 1; Scope = 'InScope' }   # edition change to Enterprise
     )
     & $script:mod { param($n) Import-VmmFleet -Name $n | Out-Null } @($script:Profiles | ForEach-Object { $_.Name })
 
@@ -155,7 +155,7 @@ Describe 'Any host: the generic Extractor on hosts the fleet does not know yet' 
         $script:NewProfiles = @(
             @{ Name = 'E2E-NEW-S2016'; Dns = 'e2e-new-s2016'; Caption = 'Microsoft Windows Server 2016 Standard'; Version = '10.0.14393'; Build = '14393'; PT = 3; Row = 'E2E-NEW-S2016'; Scope = 'InScope' }
             @{ Name = 'E2E-NEW-LONGNAM'; Dns = 'e2e-new-longname-sql01'; Caption = 'Microsoft Windows Server 2012 R2 Standard'; Version = '6.3.9600'; Build = '9600'; PT = 3; Row = 'E2E-NEW-LONGNAME-SQL01'; Scope = 'InScope' }
-            @{ Name = 'E2E-NEW-W11'; Dns = ''; Caption = 'Microsoft Windows 11 Pro'; Version = '10.0.26100'; Build = '26100'; PT = 1; Row = 'E2E-NEW-W11'; Scope = 'ClientOs' }
+            @{ Name = 'E2E-NEW-W11'; Dns = ''; Caption = 'Microsoft Windows 11 Pro'; Version = '10.0.26100'; Build = '26100'; PT = 1; Row = 'E2E-NEW-W11'; Scope = 'InScope' }
         )
     }
     It '<Row>: not in the fleet, the result adds it with name, FQDN, IP and every column' -ForEach @(

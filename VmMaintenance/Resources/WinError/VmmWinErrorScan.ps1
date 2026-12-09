@@ -74,7 +74,7 @@ param(
     [switch]$NoColor
 )
 
-$ScanVersion = '2.24.0'
+$ScanVersion = '2.25.0'
 $Script:Inv = [Globalization.CultureInfo]::InvariantCulture
 
 # ============================================================== output

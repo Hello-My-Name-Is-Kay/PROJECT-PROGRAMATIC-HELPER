@@ -1,5 +1,50 @@
-<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.24.0 - 2026-12-09:4-39 | 2.23.0 - 2026-12-07:40-64 | 2.22.1 - 2026-12-07:65-84 | 2.22.0 - 2026-12-07:85-108 | 2.21.1 - 2026-12-07:109-130 | 2.21.0 - 2026-12-07:131-171 | 2.20.0 - 2026-11-18:172-197 | 2.19.0 - 2026-11-18:198-261 | 2.18.1 - 2026-11-18:262-277 | 2.18.0 - 2026-11-18:278-298 | 2.17.1 - 2026-11-17:299-329 | 2.17.0 - 2026-11-16:330-360 | 2.16.0 - 2026-11-16:361-388 | 2.15.2 - 2026-11-16:389-403 | 2.15.1 - 2026-11-16:404-424 | 2.15.0 - 2026-11-16:425-482 | 2.14.0 - 2026-11-15:483-503 | 2.13.0 - 2026-11-15:504-533 | 2.12.0 - 2026-11-14:534-556 | 2.11.0 - 2026-11-14:557-575 | 2.10.0 - 2026-11-14:576-594 | 2.9.0 - 2026-11-14:595-607 | 2.8.0 - 2026-11-14:608-621 | 2.7.0 - 2026-11-14:622-639 | 2.6.0 - 2026-11-14:640-647 | 2.5.0 - 2026-11-14:648-660 | 2.4.0 - 2026-11-14:661-671 | 2.3.0 - 2026-11-14:672-686 | 2.2.1 - 2026-11-14:687-693 | 2.2.0 - 2026-11-14:694-701 | 2.1.0 - 2026-11-14:702-719 | 2.0.0 - 2026-11-14:720-725 | 1.0.0 - 2026-11-14:726-731 -->
+<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.25.0 - 2026-12-09:4-48 | 2.24.0 - 2026-12-09:49-84 | 2.23.0 - 2026-12-07:85-109 | 2.22.1 - 2026-12-07:110-129 | 2.22.0 - 2026-12-07:130-153 | 2.21.1 - 2026-12-07:154-175 | 2.21.0 - 2026-12-07:176-216 | 2.20.0 - 2026-11-18:217-242 | 2.19.0 - 2026-11-18:243-306 | 2.18.1 - 2026-11-18:307-322 | 2.18.0 - 2026-11-18:323-343 | 2.17.1 - 2026-11-17:344-374 | 2.17.0 - 2026-11-16:375-405 | 2.16.0 - 2026-11-16:406-433 | 2.15.2 - 2026-11-16:434-448 | 2.15.1 - 2026-11-16:449-469 | 2.15.0 - 2026-11-16:470-527 | 2.14.0 - 2026-11-15:528-548 | 2.13.0 - 2026-11-15:549-578 | 2.12.0 - 2026-11-14:579-601 | 2.11.0 - 2026-11-14:602-620 | 2.10.0 - 2026-11-14:621-639 | 2.9.0 - 2026-11-14:640-652 | 2.8.0 - 2026-11-14:653-666 | 2.7.0 - 2026-11-14:667-684 | 2.6.0 - 2026-11-14:685-692 | 2.5.0 - 2026-11-14:693-705 | 2.4.0 - 2026-11-14:706-716 | 2.3.0 - 2026-11-14:717-731 | 2.2.1 - 2026-11-14:732-738 | 2.2.0 - 2026-11-14:739-746 | 2.1.0 - 2026-11-14:747-764 | 2.0.0 - 2026-11-14:765-770 | 1.0.0 - 2026-11-14:771-776 -->
 # Changelog
+
+## 2.25.0 - 2026-12-09
+
+New OS policy (Kay, 2026-12-09): servers go to **Windows Server 2025** through the **2019 milestone**, clients Windows
+8 / 8.1 / 10 to **Windows 11 Enterprise**. Still **alpha**. Rebuild the Extractor (`vmm extractor`), copy the new
+`VmmFallback.ps1` + `.psd1` and `VmmRepair.ps1`. **Check your config:** the policy keys were renamed (below); the old
+`Policy.TargetOs` / `ClientOs` / `NewerOs` are no longer read and `vmm policy` lists them if they are still there.
+
+- **Policy:** `Policy.ServerTargetOs` (`*Server 2025*`), `Policy.ServerMilestones` (`@('2019')`),
+  `Policy.ClientTargetOs` (`*Windows 11*`), `Policy.ClientEdition` (`Enterprise`), `Policy.ClientUpgradeOs`
+  (Windows 8 / 8.1 / 10 / 11 in scope), `Policy.ClientExcludedOs` (Windows 7, Vista, XP: still only with an order).
+  Server 2019 and 2022 are now in scope (no longer at target / newer); Windows 11 Pro is in scope for the edition
+  change. `vmm policy` shows each host's goal; the management note names both goals.
+- **Roadmap hops** (`Get-VmmOsHops`): only in-place upgrades Microsoft supports (Windows Server upgrade overview,
+  read 2026-12-09: 2012 R2 and later reach 2025 directly, 2012 only 2012 R2 / 2016), one at a time, stopping at each
+  milestone: 2008 -> 2012 -> 2016 -> 2019 -> 2025, 2008 R2 -> 2012 R2 -> 2019 -> 2025, 2012 R2 / 2016 -> 2019 -> 2025.
+  Windows 8 -> 8.1 -> 10 -> 11.
+- **`vmm path`:** client paths (`Win_11_<LANG>.iso`), Windows 10 older than 2004 = update to 22H2 first, Windows 11
+  hardware result, Azure Trusted Launch / licence note, edition change step. A SQL version that only blocks a later
+  hop (SQL 2012 to 2017 are not supported on Server 2025) becomes a **SqlUpgrade** step right before that hop; the
+  hops before it go ahead (before 2.25.0 one blocker held every hop). The service pack is worked out for the hops SQL
+  can follow.
+- **SQL support table** (Microsoft "SQL Server in Windows", read 2026-12-09): SQL Server 2017 is **not** supported on
+  Windows Server 2025 (it was wrongly listed); client columns added (Windows 8 to 11; SQL 2016 is not supported on
+  Windows 11).
+- **Windows 11 readiness** in the Extractor and RDP collector: inventory column **Windows 11 ready** (client OS only):
+  Yes / No (what fails) / Check (what could not be read): 64-bit, 2+ cores, 4 GB RAM, 64 GB disk, TPM 2.0, UEFI with
+  Secure Boot, CPU from the Windows compatibility appraiser's result. Servers: n/a.
+- **Staging and Verify follow the next hop:** `Staging.OsMediaVersion = Auto` (new default) stages each host's next
+  hop image; `vmm media` marks every roadmap version; client images `Win_11_<LANG>.iso` / `Win_10_<LANG>.iso` are
+  recognised (`Staging.OsMediaPattern`). Verify expects the next hop (`Upgrade.ExpectedOs` empty by default; the
+  Extractor card carries it per host).
+- **Fallback** (`VmmFallback.psd1`): OsPath for the new roadmap and clients (Windows 7 still needs `-Order`),
+  `MilestoneOs`, SQL `OnMilestone` column: SQL is judged against the coming hop (2019 for the hops up to it, 2025 for
+  the last), and the OS-upgrade gate checks SQL before the milestone hop too.
+- **Repair** (`VmmRepair.ps1`): Windows 8 / 8.1 / 10 / 11 are in the policy, so change tools run there without
+  `-AllowClientOs` (still needed for Windows 7 and older); the Upgrade tool picks the client image of the same
+  edition (Pro / Enterprise / Education), the move to Enterprise is the edition change afterwards.
+- **Unchanged:** business hours (Mon-Fri 08:00-17:00 Lisbon read-only + staging; repair override off by default),
+  the Server 2008 (not R2) and physical-machine warnings, snapshot first.
+- **Not automatic yet:** the Azure upgrade-media disk (`vmm` Mount-VmmUpgradeMedia) still uses one SKU per run:
+  `UpgradeMedia.Sku` (default `server2019Upgrade`) or `-Sku server2025Upgrade -DiskSuffix Upgrade2025` for a batch
+  of hosts going 2019 -> 2025. Group the hosts by their next hop (`vmm path`).
+- Tests: policy, hops, client keys, SQL table, Windows 11 probe, fallback verdicts, repair client rules; smoke test
+  has the roadmap, the Windows 10 path and Verify's expected OS. Not run on a real host yet.
 
 ## 2.24.0 - 2026-12-09
 

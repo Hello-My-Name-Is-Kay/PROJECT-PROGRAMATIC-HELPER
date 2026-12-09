@@ -65,6 +65,8 @@
            Help = 'Yes when the server is a domain controller (DomainRole 4 or 5). By hand on the host: (Get-WmiObject Win32_ComputerSystem).DomainRole   (4/5 = DC)   or Server Manager > AD DS role.' }
         @{ Key = 'SqlPresent'; Header = 'SQL Present'; Source = 'Auto'; Required = $true
            Help = 'SQL Server instances found (name, version, edition) or No. By hand on the host: Get-Service MSSQL*   or SQL Server Configuration Manager.' }
+        @{ Key = 'Win11Ready'; Header = 'Windows 11 ready'; Source = 'Auto'; Required = $false
+           Help = 'Client machines (Windows 8 / 10) only: Yes, No (what fails) or Check (what could not be read) against the Windows 11 minimums: 64-bit, 2+ cores, 4 GB RAM, 64 GB disk, TPM 2.0, UEFI with Secure Boot, CPU on Microsoft''s list (Windows compatibility appraiser result). Servers: n/a. By hand: tpm.msc (Specification Version 2.0), msinfo32 (BIOS Mode UEFI, Secure Boot State), or the PC Health Check app. Azure: Gen2 VM with Trusted Launch.' }
         @{ Key = 'Comments'; Header = 'Comments'; Source = 'Manual'; Required = $false
            Help = 'Anything the next person should know: special reboot order, maintenance window agreed with the owner, known issues.' }
         @{ Key = 'Application'; Header = 'Aplication'; Source = 'Manual'; Required = $true

@@ -16,17 +16,22 @@ function Get-VmmMediaReport {
     [CmdletBinding()]
     param([switch]$PassThru)
     $inv = Get-VmmMediaInventory
-    $ver = "$(Get-VmmSetting 'Staging.OsMediaVersion' -Default '2019')".ToUpper()
+    $ver = "$(Get-VmmSetting 'Staging.OsMediaVersion' -Default 'Auto')".ToUpper()
+    # Auto: every version a host can need on the roadmap (milestones, the server goal, Windows 10 and 11)
+    $pt = Get-VmmPolicyTarget
+    $need = if ($ver -eq 'AUTO') { @($pt.Milestones) + $pt.ServerKey + '10' + ($pt.ClientKey -replace '^W', '') | ForEach-Object { "$_".ToUpper() } } else { @($ver) }
     $fleet = @(try { @((Read-VmmStore).Hosts | ForEach-Object { $_.Name }) } catch { })
     $alias = Get-VmmSetting 'Staging.HostFolders' -Default @{}
     $folderOf = @{}
     foreach ($h in $fleet) { $folderOf[$(if ($alias -is [System.Collections.IDictionary] -and $alias[$h]) { "$($alias[$h])".ToUpper() } else { $h.ToUpper() })] = $h }
 
     Write-VmmLog "Media repository: $($inv.Share)" -Level Info
-    Write-VmmLog "OS images ($($inv.Isos.Count)); upgrade target $ver" -Level Info
-    $inv.Isos | Sort-Object Version, Lang | Format-Table @{ n = 'Target'; e = { if ($_.Version -eq $ver) { '*' } else { '' } } }, Version, Lang, SizeMB,
+    Write-VmmLog "OS images ($($inv.Isos.Count)); staged: $(if ($ver -eq 'AUTO') { "each host's next hop (roadmap versions $($need -join ', '))" } else { $ver })" -Level Info
+    $inv.Isos | Sort-Object Version, Lang | Format-Table @{ n = 'Needed'; e = { if ($need -contains $_.Version) { '*' } else { '' } } }, Version, Lang, SizeMB,
         @{ n = 'Sha256'; e = { if ($_.Sha256) { 'sidecar' } else { '-' } } }, Name -AutoSize | Out-VmmHost
-    if (-not @($inv.Isos | Where-Object { $_.Version -eq $ver })) { Write-VmmLog "No Windows Server $ver image on the share yet (expected name: Win_Server_$($ver)_EN_US.iso and one per host language)." -Level Warn }
+    foreach ($v in $need) {
+        if (-not @($inv.Isos | Where-Object { $_.Version -eq $v })) { Write-VmmLog "No Windows $v image on the share yet (expected name: $(if ($v -match '^\d{4}') { "Win_Server_$($v)_EN_US.iso" } else { "Win_$($v)_EN_US.iso" }) and one per host language)." -Level Warn }
+    }
 
     $fold = foreach ($f in $inv.Folders) {
         $h = $folderOf[$f.Name.ToUpper()]
