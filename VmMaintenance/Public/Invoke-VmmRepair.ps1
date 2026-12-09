@@ -79,6 +79,7 @@ function Invoke-VmmRepair {
     $argv = @('-Tool', $Tool, '-NoInteractive', '-NoColor', '-NoClipboard',
               '-BusinessStart', "$(Get-VmmSetting 'Schedule.BusinessStart' -Default '08:00')", '-BusinessEnd', "$(Get-VmmSetting 'Schedule.BusinessEnd' -Default '17:00')")
     if (-not [bool](Get-VmmSetting 'Schedule.AllowChangesOffHoursWeekdays' -Default $true)) { $argv += '-NoOffHoursWeekdays' }
+    $argv += @('-MinFreeGB', ('' + [int][math]::Ceiling((Get-VmmFreeSpaceRule).CriticalGB)))
     if ($DryRun) { $argv += '-DryRun' }
     if ($cat.Class -eq 'Change' -and -not $DryRun) { $argv += '-Yes' }   # confirmed here
     if ($pol.Scope -eq 'ClientOsOrdered') { $argv += '-AllowClientOs' }   # Windows 8/10/11 are in the policy: no flag needed

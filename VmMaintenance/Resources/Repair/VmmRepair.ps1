@@ -9,7 +9,7 @@
     with Dynamic Update disabled.
 
     READ-ONLY tools (any time, also in business hours; they write only their report under C:\Temp):
-        Check      readiness: OS and edition, admin, free space on C:, pending restart, $WINDOWS.~BT / ~WS /
+        Check      readiness: OS and edition, admin, free space on C: (50 GB policy, -MinFreeGB), pending restart, $WINDOWS.~BT / ~WS /
                    Windows.old sizes, Dynamic Update policy, setup running, local ISO / setup media found
         Logs       where the Panther / Rollback / NewOs logs are, the last errors in setuperr.log, and the drivers,
                    services and files setupact.log names around errors; CompatData blocks; -CopyLogs copies the logs
@@ -94,6 +94,8 @@
     Business hours end (default 17:00).
 .PARAMETER NoOffHoursWeekdays
     Weekday evenings count as business hours too (changes only at weekends).
+.PARAMETER MinFreeGB
+    Free space on C: the upgrade policy asks for before an upgrade, in GB (default 50; vmm passes Policy.MinFreeGB).
 .PARAMETER Theme
     Colour preset: Console (default: this window's own colours), Iceberg, Midnight, Graphite, Forest, Amber,
     HighContrast, Light. Also in the menu (K = colours; S there keeps the choice in C:\Temp\VmmUi.txt).
@@ -134,6 +136,7 @@ param(
     [switch]$NoFile,
     [switch]$NoClipboard,
     [switch]$NoInteractive,
+    [int]$MinFreeGB = 50,
     [string]$Theme = '',
     [string]$BackgroundRgb = '',
     [string]$TextRgb = '',
@@ -711,8 +714,8 @@ function Invoke-Check {
     try {
         $c = @(Get-Wmi 'Win32_LogicalDisk' "DeviceID='C:'")[0]
         $free = [Math]::Round([double]$c.FreeSpace / 1GB, 1); $size = [Math]::Round([double]$c.Size / 1GB, 1)
-        if ($free -lt 20) { Bad ('  C: free  ' + $free + ' GB of ' + $size + ' GB: below the 20 GB an in-place upgrade needs. Free space (Cleanup, SetupClean) or extend the disk after hours.'); $warn++ }
-        elseif ($free -lt 32) { Warn ('  C: free  ' + $free + ' GB of ' + $size + ' GB: enough for setup (20 GB), tight with SQL data or logs on C:') }
+        # Policy (Kay 2026-12-09): at least -MinFreeGB (50 GB) free before an upgrade; Microsoft's own floor is about 20 GB
+        if ($free -lt $MinFreeGB) { Bad ('  C: free  ' + $free + ' GB of ' + $size + ' GB: below the ' + $MinFreeGB + ' GB the upgrade policy asks for. Free space (Cleanup, SetupClean) or extend the disk after hours.'); $warn++ }
         else { Good ('  C: free  ' + $free + ' GB of ' + $size + ' GB') }
     } catch { Warn ('  C: free  not readable: ' + (Protect-Text $_.Exception.Message)); $warn++ }
     $pr = @(Test-PendingReboot)
@@ -1284,6 +1287,7 @@ try {
     elseif (-not $okTime) { Bad ' -BusinessStart / -BusinessEnd must be HH:mm.'; $code = 2 }
     elseif (-not $NoFile -and -not (Test-UnderTemp $OutDir)) { Bad (' -OutDir must be a folder under C:\Temp, found ''' + $OutDir + '''.'); $code = 2 }
     elseif ($ImageIndex -lt 0 -or $ImageIndex -gt 99) { Bad ' -ImageIndex must be 1 to 99.'; $code = 2 }
+    elseif ($MinFreeGB -lt 1 -or $MinFreeGB -gt 2000) { Bad ' -MinFreeGB must be 1 to 2000.'; $code = 2 }
     elseif ($At) {
         try { [void][DateTime]::Parse($At, $Script:Inv) } catch { Bad ' -At must be yyyy-MM-ddTHH:mm:ssZ.'; $code = 2 }
     }

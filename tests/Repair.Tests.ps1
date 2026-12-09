@@ -60,6 +60,7 @@ Describe 'Host repair script (VmmRepair.ps1)' {
         (Invoke-Repair @('-Tool', 'Nope', '-NoFile')).Code | Should -Be 2
         (Invoke-Repair @('-Tool', 'Check', '-OutDir', 'D:\Reports')).Code | Should -Be 2
         (Invoke-Repair @('-Tool', 'Check', '-BusinessStart', 'eight', '-NoFile')).Code | Should -Be 2
+        (Invoke-Repair @('-Tool', 'Check', '-MinFreeGB', '0', '-NoFile')).Code | Should -Be 2
         (Invoke-Repair @('-NoFile')).Code | Should -Be 2   # no tool and no console for the menu
     }
     It 'refuses every change tool in business hours (Wednesday 12:00 Lisbon) with exit 3 and runs nothing' {
@@ -425,6 +426,24 @@ Describe 'Host script look (VMM-UI block: presets, RGB, menus, copy screen)' {
         $s.TextRgb | Should -Be ''
         $s.ContainsKey('Host') | Should -BeFalse
         (Read-UiSettings (Join-Path $script:root 'none.txt')).Theme | Should -Be ''
+    }
+    It 'free space: at least 50 GB before an upgrade, Lansweeper thresholds can only raise it' {
+        InModuleScope VmMaintenance {
+            $saved = $script:VmmConfig
+            try {
+                $script:VmmConfig = @{ Policy = @{}; Lansweeper = @{ CriticalGB = 32; OkGB = 40 } }
+                $r = Get-VmmFreeSpaceRule
+                $r.MinGB | Should -Be 50
+                $r.CriticalGB | Should -Be 50
+                $r.OkGB | Should -Be 50
+                Get-VmmHostHealth ([pscustomobject]@{ Reachable = 'Yes'; CFreeGB = 45; PendingReboot = 'No'; Error = $null }) | Should -Be 'Critical'
+                $script:VmmConfig = @{ Policy = @{ MinFreeGB = 50 }; Lansweeper = @{ CriticalGB = 60; OkGB = 80 } }
+                (Get-VmmFreeSpaceRule).CriticalGB | Should -Be 60
+                (Get-VmmFreeSpaceRule).OkGB | Should -Be 80
+            } finally { $script:VmmConfig = $saved }
+        }
+        $script:repairText | Should -Match '\[int\]\$MinFreeGB = 50'
+        ([IO.File]::ReadAllText((Join-Path $script:repo 'VmMaintenance\Resources\Fallback\VmmFallback.psd1'))) | Should -Match 'MinFreeGBOsUpgrade\s*=\s*50'
     }
     It 'maps the scripts'' colour names to theme roles' {
         Get-UiRole 'DarkCyan' | Should -Be 'Accent'

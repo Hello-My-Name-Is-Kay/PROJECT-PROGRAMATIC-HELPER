@@ -21,7 +21,7 @@ function Get-VmmRepairCoverage {
         & $c 'Run SetupDiag' 'Partial' 'Reads SetupDiag results (registry, event 1001 WinSetupDiag02) if someone ran it' 'VmmRepair SetupDiag runs SetupDiag.exe staged in C:\Temp and shows the matching rule'
         & $c 'Verify upgrade path compatibility' 'Covered' 'vmm path / path-report (OS hops, SQL support matrix), OS policy (client OS, Server 2008)' 'Same, plus VmmRepair Upgrade -ScanOnly (setup /Compat ScanOnly)'
         & $c 'Remove / uninstall AV, EDR, backup, filter drivers' 'Partial' 'Agent health (Qualys, CrowdStrike, Zabbix, Ivanti, Lansweeper); oemNN.inf deep-dive; advice text' 'VmmRepair Filters (fltmc, altitude kind, vendor), Agents (services + uninstall command), Uninstall (after hours)'
-        & $c 'Check disk space' 'Covered' 'C: free in every snapshot/check, disk expand workflow, 0x80070070 research' 'Same, plus VmmRepair Check (20 GB rule, setup leftovers sizes)'
+        & $c 'Check disk space' 'Covered' 'C: free in every snapshot/check, disk expand workflow, 0x80070070 research' 'Same, plus VmmRepair Check (50 GB policy minimum, setup leftovers sizes)'
         & $c 'DISM /RestoreHealth' 'Missing' 'Advice text only' 'VmmRepair Health (CheckHealth/ScanHealth, read-only) and Dism (after hours)'
         & $c 'sfc /scannow' 'Missing' 'Advice text only' 'VmmRepair Health (sfc /verifyonly) and Sfc (after hours, CBS.log [SR] summary)'
         & $c 'Clean $WINDOWS.~BT and $WINDOWS.~WS' 'Missing' '~BT named in advice; ~WS not at all' 'VmmRepair Check (sizes) and SetupClean (after hours; refused while setup runs or a restart is pending)'

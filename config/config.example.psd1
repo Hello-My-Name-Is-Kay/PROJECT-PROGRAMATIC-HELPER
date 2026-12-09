@@ -32,8 +32,8 @@
     Lansweeper = @{
         SqlInstance            = '<sql-host\instance>'
         Database               = 'lansweeperdb'
-        CriticalGB             = 32          # below this: under the OS minimum, upgrade likely fails
-        OkGB                   = 40          # at or above this: room for setup plus Windows.old
+        CriticalGB             = 50          # below this: upgrade blocked, ExpandDisk first (never below Policy.MinFreeGB)
+        OkGB                   = 50          # at or above this: OK (never below CriticalGB)
         TrustServerCertificate = $false
     }
 
@@ -229,6 +229,7 @@
         ClientEdition      = 'Enterprise'                       # ...in this edition (Windows 11 Pro = edition change only)
         ClientUpgradeOs    = @('*Windows 8*', '*Windows 10*', '*Windows 11*')   # clients in scope
         ClientExcludedOs   = @('*Windows 7*', '*Windows Vista*', '*Windows XP*') # not touched without orders (vmm order)
+        MinFreeGB          = 50                                 # free GB on C: before an upgrade (Kay 2026-12-09); floor of the Lansweeper thresholds
         WarnOs             = @('*Server 2008*')                 # warn management...
         WarnOsExcept       = @('*2008 R2*')                     # ...but 2008 R2 is fine
         WarnPhysical       = $true                              # warn management about physical machines

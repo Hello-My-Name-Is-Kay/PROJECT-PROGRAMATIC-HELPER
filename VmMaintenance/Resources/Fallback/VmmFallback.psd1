@@ -27,7 +27,7 @@
         MediaDir              = 'C:\Temp\VmmFallback\Media'
         MinFreeGBPatch        = 5
         MinFreeGBSql          = 6
-        MinFreeGBOsUpgrade    = 32
+        MinFreeGBOsUpgrade    = 50          # upgrade policy (Kay 2026-12-09): at least 50 GB free on C:
         SqlBackupMaxAgeHours  = 26                       # a full backup older than this blocks SQL changes
         EventLogHours         = 72                       # window for the error count in System/Application
         # Windows error codes of a failed upgrade/setup/update (0xC1900101-0x4000D, 0x800F0922...) are ALWAYS read,

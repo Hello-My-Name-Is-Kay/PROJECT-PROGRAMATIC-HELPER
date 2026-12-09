@@ -4,8 +4,9 @@ function Get-VmmHostHealth {
     param([AllowNull()]$Check)
     if (-not $Check) { return 'Unknown' }
     if ($Check.Reachable -ne 'Yes') { return 'Unreachable' }
-    $crit = [double](Get-VmmSetting 'Lansweeper.CriticalGB' -Default 32)
-    $ok   = [double](Get-VmmSetting 'Lansweeper.OkGB' -Default 40)
+    $rule = Get-VmmFreeSpaceRule   # at least Policy.MinFreeGB (50 GB) free on C:
+    $crit = $rule.CriticalGB
+    $ok   = $rule.OkGB
     if ($null -ne $Check.CFreeGB -and [double]$Check.CFreeGB -lt $crit) { return 'Critical' }
     if (($null -ne $Check.CFreeGB -and [double]$Check.CFreeGB -lt $ok) -or $Check.PendingReboot -eq 'Yes' -or $Check.Error) { return 'Warn' }
     # A Windows error code from a failed upgrade, setup or update (within WinError.Days) makes the host Warn

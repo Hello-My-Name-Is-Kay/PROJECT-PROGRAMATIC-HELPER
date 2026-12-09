@@ -443,7 +443,7 @@ function Read-Card {
     $c = @{
         Host = ''; Generated = ''; ValidHours = '48'; TimeZoneId = 'GMT Standard Time'
         BusinessDays = 'Monday,Tuesday,Wednesday,Thursday,Friday'; BusinessStart = '08:00'; BusinessEnd = '17:00'
-        OffHoursWeekdays = 'True'; Holidays = ''; OkGB = '40'; CriticalGB = '32'; TargetFolder = 'C:\Temp'
+        OffHoursWeekdays = 'True'; Holidays = ''; OkGB = '50'; CriticalGB = '50'; TargetFolder = 'C:\Temp'
         ExpectedOs = ''; UpgradeCommand = ''; Share = ''; PublicKey = ''; Platform = ''; AzureVm = 'No'
         TargetOs = '*Server 2025*'; ClientTargetOs = '*Windows 11*'; ClientEdition = 'Enterprise'; PolicyScope = ''; PolicyWhy = ''; PolicyWarnings = ''
         Steps = @{}; Packages = @()

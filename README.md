@@ -547,7 +547,7 @@ and a typed `OVERRIDE <HOST>` (without a console also `-Yes`). It never lifts th
 
 | Tool | Kind | What it does |
 |---|---|---|
-| Check | read-only | OS, edition, admin, free space on C: (20 GB rule), pending restart, `$WINDOWS.~BT` / `~WS` / `Windows.old` sizes, Dynamic Update policy, local ISO or mounted media |
+| Check | read-only | OS, edition, admin, free space on C: (50 GB policy minimum, `-MinFreeGB`), pending restart, `$WINDOWS.~BT` / `~WS` / `Windows.old` sizes, Dynamic Update policy, local ISO or mounted media |
 | Logs | read-only | Panther, Rollback, SafeOS, NewOs logs with age; last errors of setuperr.log; drivers (.sys, oemNN.inf), services and files named in error lines, most frequent first; CompatData BlockMigration; setupmem.dmp; `-CopyLogs` |
 | SetupDiag | read-only | Runs Microsoft SetupDiag (stage `SetupDiag.exe` into C:\Temp) and shows the matching rule |
 | Filters | read-only | `fltmc filters` with the kind from the altitude (antivirus, continuous backup, encryption...) and vendor; third-party boot drivers |
