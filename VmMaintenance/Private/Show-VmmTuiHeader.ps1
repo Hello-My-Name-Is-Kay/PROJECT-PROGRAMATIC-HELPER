@@ -7,9 +7,9 @@ function Show-VmmTuiHeader {
     Write-VmmTuiLine -Row 0 -Text (" VMM fleet console | {0} {1} (laptop {2}) " -f $w.ZoneTime.ToString('ddd yyyy-MM-dd HH:mm:ss'), $w.ZoneLabel, $now.ToString('HH:mm:ss')) -Role Strong -BgRole AccentBg
 
     if ($w.ChangesAllowed) {
-        Write-VmmTuiLine -Row 1 -Text " MAINTENANCE WINDOW ($($w.Mode)): checks, staging and changes allowed" -Role Ok
+        Write-VmmTuiLine -Row 1 -Text " CHANGE WINDOW OPEN ($($w.Mode)): checks, staging, repairs and changes allowed" -Role Bg -BgRole Ok
     } else {
-        Write-VmmTuiLine -Row 1 -Text " BUSINESS HOURS: checks + staging to C:\Temp only. Changes from $($w.NextChangeAt.ToString('ddd HH:mm')) (in $($w.UntilChangeText))" -Role Warn
+        Write-VmmTuiLine -Row 1 -Text " BUSINESS HOURS: read-only checks + staging to C:\Temp only. Changes and repairs from $($w.NextChangeAt.ToString('ddd HH:mm')) (in $($w.UntilChangeText))" -Role Bg -BgRole Warn
     }
 
     if (-not $script:VmmProgCache -or ((Get-Date) - $script:VmmProgCache.At).TotalSeconds -gt 30) {

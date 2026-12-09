@@ -12,6 +12,8 @@ function Show-VmmMainMenu {
         @{ K = 'N'; T = 'Inventory         24 columns per host: what is missing, export CSV (I on a host to fill)' }
         @{ K = '7'; T = 'Reports           daily CSV + HTML for your manager, blocker reports' }
         @{ K = 'K'; T = 'Workflow manager  workflows (DEFAULT + your own), steps, action library, known fixes, shared library' }
+        @{ H = 'Fix a failed upgrade' }
+        @{ K = 'R'; T = 'Repair tools      logs, SetupDiag, filter drivers, agents, DISM, sfc, setup cleanup, retry with Dynamic Update off' }
         @{ H = 'Hosts in and out' }
         @{ K = '0'; T = 'Import hosts      new machines: CSV (hostname/FQDN, domain, IP), .txt list or names' }
         @{ K = 'E'; T = 'Extractor         hands-on fallback: import result files (VMM_*.vmm), build the extractor' }
@@ -22,6 +24,7 @@ function Show-VmmMainMenu {
         @{ K = 'V'; T = 'VPN               status, connect, disconnect (you sign in in the VPN client)' }
         @{ H = 'This program' }
         @{ K = '9'; T = 'Settings          share, targets, hours, snapshot policy, upgrade command...' }
+        @{ K = 'C'; T = 'Colours           presets or your own background / text colour (RGB code)' }
         @{ K = 'W'; T = 'Setup wizard      all options page by page, with explanations' }
         @{ K = 'L'; T = 'Log               everything vmm did today, live (F2 shows/hides the log pane on any screen)' }
         @{ K = 'M'; T = 'Maintenance       diagnose vmm, check/back up/restore the fleet store, clean logs and temp files' }
@@ -40,6 +43,8 @@ function Show-VmmMainMenu {
         $status = ''
         switch ($key) {
             'T' { Show-VmmTicketScreen }
+            'R' { Show-VmmRepairScreen }
+            'C' { Show-VmmColorScreen }
             'K' { Show-VmmWorkflowManagerScreen }
             '1' { Show-VmmPlanScreen }
             '2' { Show-VmmFleetScreen }

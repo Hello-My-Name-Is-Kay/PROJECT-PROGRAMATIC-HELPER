@@ -196,7 +196,7 @@
 
     Upgrade = @{
         Mode        = 'Guided'   # Guided = you run it in RDP/RDM | RunCommand = Azure only, launched remotely
-        CommandLine = ''         # e.g. <ISO drive>:\setup.exe /auto upgrade /quiet /eula accept  (mount the staged ISO first; the RDP guide shows how)
+        CommandLine = ''         # e.g. <ISO drive>:\setup.exe /auto upgrade /dynamicupdate disable /quiet /eula accept  (mount the staged ISO first; the RDP guide shows how; VmmRepair -Tool Upgrade does it for you)
         ExpectedOs  = '*Server 2019*'   # Verify passes only if the OS caption matches
     }
 
@@ -210,6 +210,14 @@
         # only for statuses. 'Auto' uses 24-bit colour when the console takes it, else the 16 console colours.
         TrueColor = 'Auto'       # 'Auto' | $true | $false ($false = always the 16 console colours)
         DeepBackground = $true   # blue-black console background while the UI runs ($false = black)
+        Theme = 'Iceberg'        # colour preset: Iceberg | Midnight | Graphite | Forest | Amber | HighContrast | Light (vmm colors -List)
+        BackgroundRgb = ''       # your background colour, '#RRGGBB' or 'R,G,B' (empty = the preset's); vmm colors -Background ..
+        TextRgb = ''             # your text colour, '#RRGGBB' or 'R,G,B' (empty = the preset's); vmm colors -Text ..
+    }
+
+    # Repair tools (VmmRepair.ps1, R in the menu): changes only in the change window
+    Repair = @{
+        AllowHoursOverride = $false   # $true = vmm repair -Override -OverrideReason '..' may change a machine nobody uses in business hours (typed OVERRIDE <HOST>, recorded)
     }
 
     # Fleet OS policy

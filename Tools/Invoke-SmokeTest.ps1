@@ -1273,6 +1273,45 @@ Test-Step 'SQL 2008 R2 on 2016: blocker (not supported on 2019), no service pack
     Assert-Equal $o 'Blocker,WindowsUpgrade' 'kinds'
 }
 
+# ---------------------------------------------------------------- Repair tools and colours (2.24.0)
+Write-Host ''
+Write-Host 'Repair tools and colours' -ForegroundColor Cyan
+$repairPs1 = Join-Path $repo 'VmMaintenance\Resources\Repair\VmmRepair.ps1'
+Test-Step 'VmmRepair.ps1: unknown tool = exit 2' {
+    $r = Invoke-SmokeChild -File $repairPs1 -ArgumentList @('-Tool', 'Nope', '-NoColor', '-NoFile', '-NoClipboard')
+    Assert-Equal $r.Code 2 'exit'
+}
+Test-Step 'VmmRepair.ps1: Sfc on Wednesday 12:00 Lisbon is refused (exit 3), nothing run' {
+    $r = Invoke-SmokeChild -File $repairPs1 -ArgumentList @('-Tool', 'Sfc', '-At', '2026-12-09T12:00:00Z', '-NoColor', '-NoFile', '-NoClipboard', '-NoInteractive')
+    Assert-Equal $r.Code 3 'exit'
+    if ($r.Out -notmatch 'business hours in Lisbon' -or $r.Out -match '> .*sfc') { throw $r.Out }
+}
+Test-Step 'VmmRepair.ps1: Upgrade -ScanOnly dry run on Saturday shows setup with /dynamicupdate disable' {
+    $r = Invoke-SmokeChild -File $repairPs1 -ArgumentList @('-Tool', 'Upgrade', '-ScanOnly', '-DryRun', '-MediaPath', 'X:', '-ImageIndex', '2', '-At', '2026-12-12T12:00:00Z', '-NoColor', '-NoFile', '-NoClipboard')
+    Assert-Equal $r.Code 0 'exit'
+    if ($r.Out -notmatch 'DRY RUN, not run: X:\\setup\.exe /auto upgrade /dynamicupdate disable .*/imageindex 2 /compat scanonly') { throw $r.Out }
+}
+Test-Step 'Repair catalogue = the tools VmmRepair.ps1 accepts' {
+    $names = (& $m { @(Get-VmmRepairCatalog | ForEach-Object Name) }) -join ','
+    $txt = [IO.File]::ReadAllText($repairPs1)
+    if ($txt -notmatch [regex]::Escape("'', '" + ($names -replace ',', "', '") + "'")) { throw "catalogue $names not in the script's valid list" }
+}
+Test-Step 'Coverage: 12 checklist items, each has a tool now' {
+    $c = @(Get-VmmRepairCoverage -PassThru)
+    Assert-Equal $c.Count 12 'rows'
+    if (@($c | Where-Object { -not $_.Now }).Count) { throw 'an item has no tool' }
+}
+Test-Step 'Colours: RGB parsing, contrast, presets' {
+    $o = & $m {
+        $a = ConvertFrom-VmmRgb -Text '#1E3A5F'; $b = ConvertFrom-VmmRgb -Text 'rgb(30, 58, 95)'; $c = ConvertFrom-VmmRgb -Text '30;58;95'
+        $k = Get-VmmContrastRatio -A @{ R = 0; G = 0; B = 0 } -B @{ R = 255; G = 255; B = 255 }
+        $bad = try { [void](ConvertFrom-VmmRgb -Text '256,0,0'); 'no' } catch { $_.FullyQualifiedErrorId -replace ',.*' }
+        $ice = Get-VmmColorPreset -Name 'Iceberg'
+        '{0},{1},{2}|{3}|{4}|{5}|{6}|{7}' -f $a.R, $a.G, $a.B, ($b.R -eq 30 -and $c.B -eq 95), $k, $bad, @((Get-VmmColorPreset).Keys).Count, "$($ice.Warn.R),$($ice.Warn.G),$($ice.Warn.B)"
+    }
+    Assert-Equal $o '30,58,95|True|21|VmmRgb|7|227,136,45' 'colours'
+}
+
 # ---------------------------------------------------------------- Result
 Write-Host ''
 if ($script:fail -eq 0) {

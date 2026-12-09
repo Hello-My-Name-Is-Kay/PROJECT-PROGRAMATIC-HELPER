@@ -1,7 +1,7 @@
-<!-- SUMMARY: VmMaintenance: Windows PowerShell fleet console (vmm) + remote host Extractor for pre-upgrade server maintenance; hosts as tickets with counters, workflow manager (DEFAULT + own workflows), guided RDP steps, known fixes, tickets for IT, host runbook; encrypted store, no stored credentials, environment-agnostic, GitHub updates/issues/PRs; 24-column server inventory; live log pane on every screen, encrypted day logs, next SQL/Windows step per host (vmm path); maintenance tools; TL;DR at the top. SECTIONS: TLDR:6-39 | Overview:40-58 | At a glance:59-75 | Quick start:76-99 | Adding machines external dat:100-122 | Media repository:123-151 | Server inventory:152-185 | Snapshot terminal first hand:186-201 | Hands-on staging over RDP RD:202-224 | Extractor the program on the:225-286 | Last fallback no vmm no lapt:287-314 | Console UI:315-361 | CLI:362-437 | GitHub integration:438-454 | OS policy:455-469 | SQL and Windows upgrade path:470-500 | Workflow per host:501-523 | Directory tree:524-558 | Where your data lives never:559-578 | Testing:579-592 | Errors:593-607 | Public repository and licenc:608-621 | Future your work AI model wi:622-632 -->
+<!-- SUMMARY: VmMaintenance: Windows PowerShell fleet console (vmm) + remote host Extractor for pre-upgrade server maintenance; hosts as tickets with counters, workflow manager (DEFAULT + own workflows), guided RDP steps, known fixes, tickets for IT, host runbook; encrypted store, no stored credentials, environment-agnostic, GitHub updates/issues/PRs; 24-column server inventory; live log pane on every screen, encrypted day logs, next SQL/Windows step per host (vmm path); repair tools for failed upgrades (VmmRepair.ps1); colour presets + RGB; maintenance tools; TL;DR at the top. SECTIONS: TLDR:6-40 | Overview:41-59 | At a glance:60-76 | Quick start:77-100 | Adding machines external dat:101-123 | Media repository:124-152 | Server inventory:153-186 | Snapshot terminal first hand:187-202 | Hands-on staging over RDP RD:203-225 | Extractor the program on the:226-287 | Last fallback no vmm no lapt:288-315 | Console UI:316-365 | CLI:366-445 | GitHub integration:446-462 | OS policy:463-477 | SQL and Windows upgrade path:478-508 | Repair tools failed upgrade:509-550 | Colours:551-564 | Workflow per host:565-587 | Directory tree:588-622 | Where your data lives never:623-642 | Testing:643-656 | Errors:657-671 | Public repository and licenc:672-685 | Future your work AI model wi:686-696 -->
 # VmMaintenance
 
-**Creator:** Kay (GitHub: Hello-My-Name-Is-Kay) &nbsp;|&nbsp; **Version:** 2.23.0 (alpha) &nbsp;|&nbsp; **This file:** 2026-12-07
+**Creator:** Kay (GitHub: Hello-My-Name-Is-Kay) &nbsp;|&nbsp; **Version:** 2.24.0 (alpha) &nbsp;|&nbsp; **This file:** 2026-12-09
 
 ## TL;DR
 
@@ -21,6 +21,7 @@
 - **Terminal copy failed? Hands-on with checks:** when Stage cannot copy to a host (admin share closed, access denied), vmm offers to continue over **RDP, RDM (Devolutions Remote Desktop Manager) or RDCMan**: it opens the client you pick, puts a copy-and-check script on the clipboard, lists every file for `C:\Temp` with size and SHA256, and when you come back (`V`) **verifies the files on the host** before Stage is marked done. `T` on a host, or `vmm handoff -HostName x`; `vmm rdp -HostName x` just opens a session. No account or password is passed to the client or saved.
 - **Look:** deep iceberg blue: blue-black background, ice-tinted text, deep iceberg top bar, key bar and selected row, iceberg titles; green, orange and red only for statuses (a small block in front of each row, the text stays neutral). 24-bit colour where the console takes it, 16 colours otherwise (`UI.TrueColor`), `--no-color` for none, `UI.DeepBackground = $false` for a black background.
 - **One vmm at a time:** a second vmm that could change something stops and says which process is running; read-only commands (`vmm log -Follow`, `vmm status`, `vmm plan`) still work beside it.
+- **Repair tools (2.24.0):** for a failed upgrade, `VmmRepair.ps1` on the host: read-only checks any time (setup logs, SetupDiag, filter drivers, AV/EDR/backup agents, DISM/sfc health) and after-hours fixes with a typed confirmation (DISM RestoreHealth, sfc, delete `$WINDOWS.~BT`/`~WS`, uninstall an agent, run setup again from the local ISO with Dynamic Update off). `R` in the menu, `F` on a host, `vmm repair`.
 - **Windows error codes:** a failed in-place upgrade, setup run or update always comes back with its code (`0xC1900101-0x4000D`, `0x800F0922`), meaning, phase, source, log line and fix; the bulky setup logs are optional (`WinError.SetupLogLines`, Fallback `-SetupLogs`). `vmm winerror`, `E` on a host, daily report, tickets.
 - **Agent health:** Qualys, CrowdStrike, Zabbix, Ivanti and Lansweeper agents are reported as OK / WARN / FAIL with version and reason (stopped, start type, driver, port, silent log, old version), by the fleet check and by the Extractor. `vmm agents -Problems`, `A` on a host, and the inventory columns.
 - **SQL Server updates:** `vmm fetch -Preview` shows the SP/CU each SQL instance needs; `vmm fetch` (or `F` on the staging screen) downloads each one once into `<share>\_Downloads`, checks Microsoft's signature, and copies it into the host folders, so staging and RDP users find it there. Needs `Install-Module dbatools -Scope CurrentUser` once. The Windows Server ISO stays a manual download.
@@ -314,12 +315,15 @@ the host screen) opens the same case card.
 
 ## Console UI
 
-Three header rows stay on screen: Lisbon clock and laptop clock; the current rule
-(green "MAINTENANCE WINDOW" or yellow "BUSINESS HOURS: checks + staging only, changes from ...");
-and today's progress bar with Azure context and credential state.
+Three header rows stay on screen: Lisbon clock and laptop clock; the current rule as a coloured bar
+(green "CHANGE WINDOW OPEN" or orange "BUSINESS HOURS: read-only checks + staging to C:\Temp only, changes and
+repairs from ..."); and today's progress bar with Azure context and credential state. Long lists have a scroll bar
+on the right; on menus that have them, the status line explains the selected row.
 
 | Key | Screen |
 |---|---|
+| R | Repair tools for a failed upgrade: logs, SetupDiag, filter drivers, agents, DISM, sfc, setup cleanup, retry with Dynamic Update off ([Repair tools](#repair-tools-failed-upgrade)) |
+| C | Colours: presets or your own background / text colour by RGB code ([Colours](#colours)) |
 | T | Tickets: every host as a ticket, grouped by state, counters, create / edit / delete, guided workflow per host ([docs/TICKETS.md](docs/TICKETS.md)) |
 | K | Workflow manager: workflows (DEFAULT + your own), their steps, action library, known fixes, shared library |
 | 1 | Plan today: what is allowed now and the next host for each step |
@@ -343,7 +347,7 @@ and today's progress bar with Azure context and credential state.
 | H / Q | Help / Quit (clears session credentials) |
 
 On a host screen: Enter run step, `G` RDP guide, `X` Extractor with this host's plan, `P` import result (clipboard, then Desktop/Downloads), `Y` confirm a
-guided step, `B` blocker report and move on, `R` resolve, `L` remote desktop (RDP / RDM / RDCMan), `T` stage by hand over remote desktop with checks, `H` hold, `C` check, `I` inventory, `W` the ticket view (the host's workflow, guided), `N` the next SQL/Windows step with file and language (the status line shows it too).
+guided step, `B` blocker report and move on, `R` resolve, `L` remote desktop (RDP / RDM / RDCMan), `T` stage by hand over remote desktop with checks, `H` hold, `C` check, `I` inventory, `W` the ticket view (the host's workflow, guided), `N` the next SQL/Windows step with file and language (the status line shows it too), `F` repair tools for this host.
 
 On a ticket: Enter opens the step dialogue, `W` workflow, `A` / `X` / `U` / `J` add, remove, move steps for this host only, `R` reset to the workflow, `B` host runbook, `I` import its result, `L` remote desktop, `K` known fixes, `E` edit, `V` the host screen.
 In the step dialogue: Enter ticks a line, `C` copies the command, `G` gate (time window or OVERRIDE, management warnings, `SNAPSHOT TAKEN` / `BACKUP CONFIRMED`, `YES`), `D` done, `F` failed (known fixes, then record a fix / ticket for IT / blocked), `S` skip with a reason, `K` known fixes, `T` ticket for IT. After any failed action: `T` writes advice and a ticket for IT.
@@ -375,6 +379,10 @@ Every UI action has a command. `vmm help` prints this list.
 | `vmm ticket -HostName x [-New] [-Workflow "Read-only snapshot"\|default] [-Priority High] [-Assignee ..] [-Notes ..] [-ResetSteps]` | Create or edit a ticket |
 | `vmm workflows [-Name x]` / `-Actions` / `-Knowledge [-Find "error"]` | Workflows and steps / action library / known fixes |
 | `vmm runbook -HostName x` / `vmm runbook-import [-Path VMMW_x.txt]` | Host runbook (.ps1 + .cmd) for RDP / record what it wrote (default: clipboard) |
+| `vmm repair -HostName x -Tool Check\|Logs\|SetupDiag\|Filters\|Agents\|Health\|All\|Dism\|Sfc\|Cleanup\|SetupClean\|Uninstall\|Upgrade [-DryRun] [-ScanOnly] [-Source ..] [-Product ..]` | Run a repair tool on a host over WinRM (change tools after hours only, typed confirmation) |
+| `vmm repair-tools` / `vmm repair-plan -HostName x` / `vmm repair-coverage` | Repair tools and what may run now / ordered plan for a failed upgrade / checklist coverage |
+| `vmm repair-script [-HostName x] [-Path dir]` | Copy VmmRepair.ps1 + VmmWinErrorScan.ps1 for a host (into its share folder: staging puts them in C:\Temp\VmmRepair) |
+| `vmm colors -List` / `-Preset x` / `-Background #RRGGBB -Text R,G,B` / `-Reset` | UI colours |
 | `vmm library-export [-Path ..]` / `vmm library-import [-Path ..]` | Shared, sanitized library of workflows, actions and known fixes |
 | `vmm ticket-it -Message ".." [-Activity ..] [-HostName x] [-Step y]` / `-FromErrorLog` | Advice + a ready-to-send ticket for the IT person who can fix a failure |
 | `vmm plan` | Work queue: next step per host and whether it is allowed now |
@@ -498,6 +506,62 @@ and [in-place upgrade paths](https://learn.microsoft.com/en-us/windows-server/ge
 `vmm path-report` writes `UpgradePath_<date>.txt` (subject line, summary, one block per server, references; paste
 it into the e-mail) and `.csv` (one row per step) to `Reports\UpgradePath`. You send it; vmm never e-mails.
 
+## Repair tools (failed upgrade)
+
+For a failed in-place upgrade (for example `0x8007001F - 0x20006`, SAFE_OS / REPLICATE_OC). The host program is
+`Resources\Repair\VmmRepair.ps1` (single file, PowerShell 2.0 to 7, ASCII); `R` in the main menu or `F` on a host
+opens the menu on the laptop. The script enforces the rules itself: Lisbon business hours (Mon-Fri 08:00-17:00)
+allow only the read-only tools; change tools need a typed confirmation, are refused on a client OS without orders,
+without administrator rights, while setup runs or a restart is pending. Take a snapshot before a change tool.
+Messages show the time in Lisbon, France (one hour ahead) and on the host.
+
+**Business-hours override (machine nobody is using): off by default.** Only when `Repair.AllowHoursOverride` is
+`$true` (Settings, or `vmm set -Name Repair.AllowHoursOverride -Value true`): `vmm repair -HostName x -Tool Sfc
+-Override -OverrideReason 'not in use, owner confirmed'` (or `O` on the repair screen) asks you to type
+`OVERRIDE <HOST>` (also with `-Confirmed`), records the override with the others (daily report) and on the host run
+and passes it to the script, which writes it into its report. On the host directly: `-Override -OverrideReason '..'`
+and a typed `OVERRIDE <HOST>` (without a console also `-Yes`). It never lifts the client-OS rule.
+
+| Tool | Kind | What it does |
+|---|---|---|
+| Check | read-only | OS, edition, admin, free space on C: (20 GB rule), pending restart, `$WINDOWS.~BT` / `~WS` / `Windows.old` sizes, Dynamic Update policy, local ISO or mounted media |
+| Logs | read-only | Panther, Rollback, SafeOS, NewOs logs with age; last errors of setuperr.log; drivers (.sys, oemNN.inf), services and files named in error lines, most frequent first; CompatData BlockMigration; setupmem.dmp; `-CopyLogs` |
+| SetupDiag | read-only | Runs Microsoft SetupDiag (stage `SetupDiag.exe` into C:\Temp) and shows the matching rule |
+| Filters | read-only | `fltmc filters` with the kind from the altitude (antivirus, continuous backup, encryption...) and vendor; third-party boot drivers |
+| Agents | read-only | Antivirus / EDR, backup, encryption, VDI agents: services, state, uninstall command |
+| Health | read-only | `DISM /CheckHealth` (`-Deep`: `/ScanHealth`) and `sfc /verifyonly` |
+| All | read-only | Check + Logs + Filters + Agents + Health in one report |
+| Dism | after hours | `DISM /Online /Cleanup-Image /RestoreHealth` (`-Source WIM:...:n` adds `/LimitAccess`; the source must be the host's own build) |
+| Sfc | after hours | `sfc /scannow`, then a CBS.log [SR] summary |
+| Cleanup | after hours | `DISM /StartComponentCleanup` (no `/ResetBase`) |
+| SetupClean | after hours | Deletes `C:\$WINDOWS.~BT` and `C:\$WINDOWS.~WS` |
+| Uninstall | after hours | Runs the uninstall command of one agent (`-Product`); EDR tamper protection needs its maintenance token |
+| Upgrade | after hours | `setup.exe /auto upgrade /dynamicupdate disable /quiet /eula accept /imageindex n` from the ISO in C:\Temp (mounted for you; image matched to edition and Desktop Experience / Core); `-ScanOnly` = `/compat scanonly` (0xC1900210 = no issues) |
+
+Every run writes `C:\Temp\VmmRepair\VMMREPAIR_<HOST>_<time>.txt` (summary first) and copies it to the clipboard.
+`-DryRun` shows the commands and runs nothing, any time. Exit codes: 0 nothing to act on, 1 findings, 2 usage,
+3 refused, 4 a tool failed.
+
+On the laptop: `vmm repair-script [-HostName x]` copies the script (and `VmmWinErrorScan.ps1`, `Run-VmmRepair.cmd`)
+into the host's share folder so staging puts it in `C:\Temp\VmmRepair`; `vmm repair -HostName x -Tool All` runs
+a tool over WinRM (same rules, checked here first; the last 30 runs are kept on the host record);
+`vmm repair-plan -HostName x` orders the tools for that host's failed case; `vmm repair-tools` says what may run
+now; `vmm repair-coverage` compares the usual upgrade-failure checklist with what vmm covers.
+
+## Colours
+
+`C` in the main menu (or `C` in Settings, or `vmm colors`): seven presets (Iceberg = default, Midnight, Graphite,
+Forest, Amber, HighContrast, Light) or your own background and text colour as `#RRGGBB`, `RRGGBB`, `R,G,B` or
+`rgb(R,G,B)`. Hints and the key bar are mixed from your colours so they stay readable; a text/background contrast
+below 4.5:1 gets a warning and below 2:1 is refused (`-Force` to insist). Saved as `UI.Theme`, `UI.BackgroundRgb`,
+`UI.TextRgb` and applied at once. Green / orange / red stay for statuses. Without 24-bit colour the nearest of the
+16 console colours is used.
+
+    vmm colors -List
+    vmm colors -Preset Graphite
+    vmm colors -Background '#101820' -Text '230,230,230'
+    vmm colors -Reset
+
 ## Workflow per host
 
 | # | Step | Class | Business hours | Off-hours / weekend | Azure snapshot |
@@ -542,7 +606,7 @@ VmMaintenance\
     VmMaintenance.psd1 / .psm1      manifest / loader
     Public\                         exported functions, one per file
     Private\                        helpers and TUI screens, one per file
-    Resources\                      VmmHostAgent.ps1 (program 2, the template: `vmm extractor` builds the host copy), VmmRunbook.ps1 (host runbook template: `vmm runbook` builds it), VmmConsoleInput.cs, LansweeperDiskSpace.sql
+    Resources\                      VmmHostAgent.ps1 (program 2, the template: `vmm extractor` builds the host copy), VmmRunbook.ps1 (host runbook template: `vmm runbook` builds it), Repair\VmmRepair.ps1 (repair tools on the host), VmmConsoleInput.cs, LansweeperDiskSpace.sql
   Scripts\
     vmm.ps1                         CLI/UI entry point
     _Bootstrap.ps1 + 10 classic task scripts
@@ -628,4 +692,4 @@ model), signed in with your work account. Every change would come back as a diff
 in the console; no credentials, and no write access outside the vmm config and reports folders.
 Details and the access request text: [docs/AI.md](docs/AI.md).
 
-_Last updated: 2026-12-07 13:14 UTC_
+_Last updated: 2026-12-09 13:00 UTC_

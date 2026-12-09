@@ -94,7 +94,7 @@ param(
     [switch]$Help
 )
 
-$FallbackVersion = '2.23.0'
+$FallbackVersion = '2.24.0'
 $ErrorActionPreference = 'Stop'
 $Script:SelfPath = $MyInvocation.MyCommand.Path
 $Script:Inv = [Globalization.CultureInfo]::InvariantCulture
@@ -794,6 +794,10 @@ function Get-WinCaseKb([string]$RootText, [string[]]$OtherText) {
           'Out-of-date drivers while installing the recovery environment',
           'Microsoft: 0x20004 = error during SAFE_OS with INSTALL_RECOVERY_ENVIRONMENT, caused by out-of-date drivers.',
           'Uninstall the antivirus;Remove unused SATA devices and unused devices/drivers;Update drivers and BIOS;Run setup again', $lr),
+        @('(?i)-0x0*20006\b|REPLICATE_OC',
+          'Setup could not copy the new Windows into its setup environment (SafeOS, REPLICATE_OC)',
+          'Extend code 0x20006 = the SAFE_OS phase failed during REPLICATE_OC: before the first restart setup copies the new image and its components into the SafeOS environment. With 0x8007001F (a device attached to the system is not functioning) the usual causes are a filter or storage driver that blocks the copy (antivirus/EDR, backup or encryption agent), incomplete setup files in $WINDOWS.~BT, a damaged component store, or updates setup downloads during the run (Dynamic Update).',
+          'Read setuperr.log and setupact.log in $WINDOWS.~BT\Sources\Panther and Rollback for the driver or file at that time, and run SetupDiag;List the filter drivers (fltmc filters) and the antivirus, EDR and backup agents, then pause or uninstall them for the upgrade (after hours);Check that C: has 20 GB or more free;After hours run DISM /Online /Cleanup-Image /RestoreHealth, then sfc /scannow;Delete C:\$WINDOWS.~BT and C:\$WINDOWS.~WS and restart;Run setup from a local copy of the ISO with /DynamicUpdate Disable (VmmRepair.ps1 from vmm does each of these steps)', $lr),
         @('(?i)C1900101-0x0*40017',
           'Filter driver (antivirus, encryption, VDI agent) after the second reboot',
           'Microsoft: 0x40017 = failed after the second reboot, caused by a faulty driver such as an antivirus filter or an encryption driver (also Citrix VDA, see the article).',
