@@ -57,6 +57,15 @@
     Do not put the report on the clipboard.
 .PARAMETER NoInteractive
     No case menu: print the whole report and end.
+.PARAMETER Theme
+    Colour preset: Console (default: this window's own colours), Iceberg, Midnight, Graphite, Forest, Amber,
+    HighContrast, Light. Also in the menu (K = colours; S there keeps the choice in C:\Temp\VmmUi.txt).
+.PARAMETER BackgroundRgb
+    Background colour, #RRGGBB or R,G,B (24-bit colour consoles; elsewhere the nearest console colour).
+.PARAMETER TextRgb
+    Text colour, #RRGGBB or R,G,B. Text on a background with contrast below 2 is refused.
+.PARAMETER ClearScreen
+    Ask (default): after loading, asks whether to clear the screen. Yes / No: no question.
 .PARAMETER NoColor
     Plain output.
 .EXAMPLE
@@ -71,21 +80,340 @@ param(
     [switch]$NoFile,
     [switch]$NoClipboard,
     [switch]$NoInteractive,
+    [string]$Theme = '',
+    [string]$BackgroundRgb = '',
+    [string]$TextRgb = '',
+    [string]$ClearScreen = 'Ask',
     [switch]$NoColor
 )
 
-$ScanVersion = '2.25.0'
+$ScanVersion = '2.26.0'
 $Script:Inv = [Globalization.CultureInfo]::InvariantCulture
 
 # ============================================================== output
 function Say([string]$Text, [string]$Color) {
-    if ($NoColor -or -not $Color) { Write-Host $Text } else { Write-Host $Text -ForegroundColor $Color }
+    if ($NoColor -or -not $Color) { Write-Host $Text } elseif ($Script:Ui -and $Script:Ui.Active) { Write-Ui $Text $Color } else { Write-Host $Text -ForegroundColor $Color }
 }
 function Info([string]$t) { Say $t 'Cyan' }
 function Good([string]$t) { Say $t 'Green' }
 function Warn([string]$t) { Say $t 'Yellow' }
 function Bad([string]$t)  { Say $t 'Red' }
 function Mute([string]$t) { Say $t 'DarkGray' }
+
+# VMM-UI-BEGIN  (same text in VmmHostAgent.ps1, VmmFallback.ps1, VmmRepair.ps1 and VmmWinErrorScan.ps1; a test checks they match)
+# Console look of the host scripts: colour presets (the laptop's vmm presets plus Console = this window's own
+# colours, the default), a background and text colour by RGB, a title bar and menu lines, the question to clear the
+# screen after loading, and C = copy the screen to the clipboard (clip.exe). PowerShell 2.0 safe, nothing compiled.
+# 24-bit colour and the RGB background need a console with escape sequences (Windows 10 / Server 2016 and later,
+# Windows Terminal); elsewhere the nearest of the 16 console colours is used. Choices are kept only when you press
+# S in the colour menu: C:\Temp\VmmUi.txt (three lines, no host data); the Extractor never saves them.
+function Get-UiPresetNames { @('Console', 'Iceberg', 'Midnight', 'Graphite', 'Forest', 'Amber', 'HighContrast', 'Light') }
+function Get-UiPreset([string]$Name) {
+    # Roles: R,G,B,ConsoleColor. Green / orange / red stay for statuses only.
+    $t = @{
+        Console      = 'About=This window''s own colours (default; nothing is changed)|Bg=12,12,12,Black|Text=204,204,204,Gray|Strong=242,242,242,White|Muted=118,118,118,DarkGray|Accent=97,214,214,Cyan|AccentBg=0,55,218,DarkBlue|Ok=22,198,12,Green|Warn=249,241,165,Yellow|Fail=231,72,86,Red'
+        Iceberg      = 'About=Deep iceberg blue: blue-black background, ice text|Bg=4,16,27,Black|Text=196,214,229,Gray|Strong=238,247,255,White|Muted=98,128,153,DarkGray|Accent=124,188,232,Cyan|AccentBg=24,92,138,DarkBlue|Ok=63,185,80,Green|Warn=227,136,45,DarkYellow|Fail=229,83,75,Red'
+        Midnight     = 'About=Midnight violet: near-black background, soft lilac accents|Bg=12,12,22,Black|Text=205,205,222,Gray|Strong=255,255,255,White|Muted=112,112,140,DarkGray|Accent=165,150,255,Magenta|AccentBg=64,52,140,DarkMagenta|Ok=80,200,120,Green|Warn=240,160,60,DarkYellow|Fail=240,90,100,Red'
+        Graphite     = 'About=Graphite: neutral grey, no tint|Bg=24,24,24,Black|Text=214,214,214,Gray|Strong=250,250,250,White|Muted=128,128,128,DarkGray|Accent=150,200,240,Cyan|AccentBg=70,70,70,DarkGray|Ok=80,190,100,Green|Warn=230,150,60,DarkYellow|Fail=235,90,80,Red'
+        Forest       = 'About=Forest: dark green background, mint accents|Bg=8,22,14,Black|Text=202,226,208,Gray|Strong=240,255,244,White|Muted=104,142,114,DarkGray|Accent=120,214,156,Green|AccentBg=28,92,56,DarkGreen|Ok=90,210,110,Green|Warn=235,160,60,DarkYellow|Fail=235,90,80,Red'
+        Amber        = 'About=Amber: retro terminal, amber text on brown-black|Bg=18,12,4,Black|Text=255,196,110,Yellow|Strong=255,232,180,White|Muted=156,116,56,DarkYellow|Accent=255,176,48,Yellow|AccentBg=112,70,10,DarkYellow|Ok=120,210,90,Green|Warn=255,110,40,Magenta|Fail=255,70,70,Red'
+        HighContrast = 'About=High contrast: white on black, bright statuses|Bg=0,0,0,Black|Text=255,255,255,White|Strong=255,255,255,White|Muted=192,192,192,Gray|Accent=0,255,255,Cyan|AccentBg=0,0,170,DarkBlue|Ok=0,255,0,Green|Warn=255,255,0,Yellow|Fail=255,64,64,Red'
+        Light        = 'About=Light: dark text on a light grey background|Bg=246,248,250,White|Text=36,41,47,Black|Strong=0,0,0,Black|Muted=101,109,118,DarkGray|Accent=9,105,218,DarkBlue|AccentBg=9,105,218,DarkBlue|Ok=26,127,55,DarkGreen|Warn=154,103,0,DarkYellow|Fail=207,34,46,DarkRed'
+    }
+    $key = $null; foreach ($k in (Get-UiPresetNames)) { if ($k -eq $Name) { $key = $k } }
+    if (-not $key) { return $null }
+    $p = @{ Name = $key }
+    foreach ($part in ($t[$key] -split '\|')) {
+        $i = $part.IndexOf('='); $k = $part.Substring(0, $i); $v = $part.Substring($i + 1)
+        if ($k -eq 'About') { $p.About = $v; continue }
+        $n = $v -split ','
+        $p[$k] = @{ R = [int]$n[0]; G = [int]$n[1]; B = [int]$n[2]; Console = [ConsoleColor]$n[3] }
+    }
+    $p
+}
+function ConvertFrom-UiRgb([string]$Text) {
+    # '#RRGGBB', 'RRGGBB' or 'R,G,B' -> @{ R; G; B; Console } ($null = not a colour). Console = nearest of the 16.
+    $t = "$Text".Trim(); $r = $null
+    if ($t -match '^#?([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})$') {
+        $r = @([Convert]::ToInt32($Matches[1], 16), [Convert]::ToInt32($Matches[2], 16), [Convert]::ToInt32($Matches[3], 16))
+    } elseif ($t -match '^(?i)(?:rgb\s*\()?\s*(\d{1,3})\s*[,; ]\s*(\d{1,3})\s*[,; ]\s*(\d{1,3})\s*\)?$') {
+        $r = @([int]$Matches[1], [int]$Matches[2], [int]$Matches[3])
+        if ($r[0] -gt 255 -or $r[1] -gt 255 -or $r[2] -gt 255) { $r = $null }
+    }
+    if (-not $r) { return $null }
+    $pal = @('Black,12,12,12', 'DarkBlue,0,55,218', 'DarkGreen,19,161,14', 'DarkCyan,58,150,221', 'DarkRed,197,15,31', 'DarkMagenta,136,23,152',
+             'DarkYellow,193,156,0', 'Gray,204,204,204', 'DarkGray,118,118,118', 'Blue,59,120,255', 'Green,22,198,12', 'Cyan,97,214,214',
+             'Red,231,72,86', 'Magenta,180,0,158', 'Yellow,249,241,165', 'White,242,242,242')
+    $best = 'Gray'; $bd = [double]::MaxValue
+    foreach ($e in $pal) {
+        $p = $e -split ','
+        $d = [math]::Pow($r[0] - [int]$p[1], 2) + [math]::Pow($r[1] - [int]$p[2], 2) + [math]::Pow($r[2] - [int]$p[3], 2)
+        if ($d -lt $bd) { $bd = $d; $best = $p[0] }
+    }
+    @{ R = $r[0]; G = $r[1]; B = $r[2]; Console = [ConsoleColor]$best }
+}
+function Get-UiContrast($A, $B) {
+    # WCAG contrast ratio of two colours (1 = none, 21 = black on white); text below 2 is not readable
+    $lum = {
+        param($c)
+        $s = @()
+        foreach ($v in @($c.R, $c.G, $c.B)) { $x = $v / 255.0; if ($x -le 0.03928) { $s += $x / 12.92 } else { $s += [math]::Pow(($x + 0.055) / 1.055, 2.4) } }
+        0.2126 * $s[0] + 0.7152 * $s[1] + 0.0722 * $s[2]
+    }
+    $la = & $lum $A; $lb = & $lum $B
+    if ($la -lt $lb) { $x = $la; $la = $lb; $lb = $x }
+    [math]::Round(($la + 0.05) / ($lb + 0.05), 2)
+}
+function Test-UiConsole {
+    # A person at a real console: not -NoInteractive, not -NonInteractive, input not redirected
+    if ($NoInteractive -or -not [Environment]::UserInteractive) { return $false }
+    if ($Host.Name -ne 'ConsoleHost') { return $false }
+    foreach ($a in [Environment]::GetCommandLineArgs()) { if ("$a" -match '^(?i)-noni') { return $false } }
+    try { if ([Console]::IsInputRedirected) { return $false } } catch { }   # .NET 4.5+; older: assume a console
+    $true
+}
+function Test-UiVt {
+    # Escape sequences (24-bit colour, palette): Windows Terminal, or a console that says it supports them (PS 5.1+)
+    if ($env:WT_SESSION) { return $true }
+    try { if ($Host.UI.psobject.Properties['SupportsVirtualTerminal'] -and $Host.UI.SupportsVirtualTerminal) { return $true } } catch { }
+    $false
+}
+function Read-UiSettings([string]$Path) {
+    $s = @{ Theme = ''; BackgroundRgb = ''; TextRgb = '' }
+    try {
+        if ($Path -and (Test-Path -LiteralPath $Path)) {
+            foreach ($l in [IO.File]::ReadAllLines($Path)) {
+                if ($l -match '^\s*(Theme|BackgroundRgb|TextRgb)\s*=\s*(.*?)\s*$') { $s[$Matches[1]] = $Matches[2] }
+            }
+        }
+    } catch { }
+    $s
+}
+function New-UiTheme([string]$Name, [string]$BackgroundRgb, [string]$TextRgb) {
+    # -> @{ Roles; Name; Custom; Problem; Contrast }. Unknown preset or colour: Console / the preset's colour, Problem says why.
+    $problem = ''
+    if (-not $Name) { $Name = 'Console' }
+    $p = Get-UiPreset $Name
+    if (-not $p) { $problem = 'Theme ''' + $Name + ''' is not a preset (' + ((Get-UiPresetNames) -join ', ') + '): Console used.'; $p = Get-UiPreset 'Console' }
+    $roles = @{}
+    foreach ($k in 'Bg', 'Text', 'Strong', 'Muted', 'Accent', 'AccentBg', 'Ok', 'Warn', 'Fail') { $roles[$k] = $p[$k] }
+    $custom = $false
+    if ("$BackgroundRgb".Trim()) { $c = ConvertFrom-UiRgb $BackgroundRgb; if ($c) { $roles.Bg = $c; $custom = $true } else { $problem = 'Background ''' + $BackgroundRgb + ''' is not a colour (#RRGGBB or R,G,B): preset background used.' } }
+    if ("$TextRgb".Trim()) { $c = ConvertFrom-UiRgb $TextRgb; if ($c) { $roles.Text = $c; $custom = $true } else { $problem = 'Text ''' + $TextRgb + ''' is not a colour (#RRGGBB or R,G,B): preset text colour used.' } }
+    $ratio = Get-UiContrast $roles.Text $roles.Bg
+    if ($custom -and $ratio -lt 2) {
+        $problem = 'Text on that background is not readable (contrast ' + $ratio + ', needs 2 or more): preset colours used.'
+        $roles.Bg = $p.Bg; $roles.Text = $p.Text; $custom = $false; $ratio = Get-UiContrast $roles.Text $roles.Bg
+    }
+    if ($custom) {
+        # Hints follow the chosen colours: muted = 45 % of the way from the text to the background
+        $m = @{ R = [int][math]::Round($roles.Text.R + ($roles.Bg.R - $roles.Text.R) * 0.45); G = [int][math]::Round($roles.Text.G + ($roles.Bg.G - $roles.Text.G) * 0.45); B = [int][math]::Round($roles.Text.B + ($roles.Bg.B - $roles.Text.B) * 0.45) }
+        $mc = ConvertFrom-UiRgb ('{0},{1},{2}' -f $m.R, $m.G, $m.B); $roles.Muted = $mc
+    }
+    @{ Roles = $roles; Name = $p.Name; Custom = $custom; Problem = $problem; Contrast = $ratio; About = $p.About }
+}
+function Set-UiTheme($Theme) {
+    # Makes a theme the current one and paints the console: palette entries 0 / 7 (escape sequences) or the 16-colour
+    # window background / text. Console without custom colours = nothing changed.
+    Restore-UiConsole
+    $vt = Test-UiVt
+    $Script:Ui = @{ Theme = $Theme; Vt = $vt; Active = $false; Painted = $false; SavedBg = $null; SavedFg = $null; Clear = $Script:UiClear }
+    if ($NoColor) { return }
+    if ($Theme.Name -eq 'Console' -and -not $Theme.Custom) { return }
+    $Script:Ui.Active = $true
+    $b = $Theme.Roles.Bg; $t = $Theme.Roles.Text; $e = [char]27
+    if ($vt) {
+        Write-Host ("$e]4;0;rgb:{0:x2}/{1:x2}/{2:x2}$e\" -f $b.R, $b.G, $b.B) -NoNewline
+        Write-Host ("$e]4;7;rgb:{0:x2}/{1:x2}/{2:x2}$e\" -f $t.R, $t.G, $t.B) -NoNewline
+        $Script:Ui.Painted = $true
+    } else {
+        try {
+            $raw = $Host.UI.RawUI
+            $Script:Ui.SavedBg = $raw.BackgroundColor; $Script:Ui.SavedFg = $raw.ForegroundColor
+            $raw.BackgroundColor = $b.Console; $raw.ForegroundColor = $t.Console
+            $Script:Ui.Painted = $true
+        } catch { }
+    }
+}
+function Restore-UiConsole {
+    # Puts the console's own colours back (end of the script, or before another theme)
+    if (-not $Script:Ui -or -not $Script:Ui.Painted) { return }
+    try {
+        if ($Script:Ui.Vt) { $e = [char]27; Write-Host ("$e]104$e\") -NoNewline }
+        elseif ($null -ne $Script:Ui.SavedBg) { $Host.UI.RawUI.BackgroundColor = $Script:Ui.SavedBg; $Host.UI.RawUI.ForegroundColor = $Script:Ui.SavedFg }
+    } catch { }
+    $Script:Ui.Painted = $false
+}
+function Get-UiRole([string]$Color) {
+    # The scripts' colour names -> theme roles
+    switch -Regex ($Color) {
+        '^(Dark)?Cyan$' { return 'Accent' } '^(Dark)?Green$' { return 'Ok' } '^(Dark)?Yellow$' { return 'Warn' }
+        '^(Dark)?(Red|Magenta)$' { return 'Fail' } '^DarkGray$' { return 'Muted' } '^White$' { return 'Strong' }
+        '^(Accent|Ok|Warn|Fail|Muted|Strong|Text)$' { return $Color }
+    }
+    'Text'
+}
+function Write-Ui([string]$Text, [string]$Color, [string]$Back, [switch]$NoNewline) {
+    # One line in a theme colour. No theme (or -NoColor): the console colour name as before.
+    if ($NoColor) { Write-Host $Text -NoNewline:$NoNewline; return }
+    if (-not $Script:Ui -or -not $Script:Ui.Active) {
+        $a = @{ Object = $Text; NoNewline = [bool]$NoNewline }
+        if ($Color) { try { $a.ForegroundColor = [ConsoleColor]$Color } catch { } }
+        if ($Back) { try { $a.BackgroundColor = [ConsoleColor]$Back } catch { } }
+        Write-Host @a; return
+    }
+    $r = $Script:Ui.Theme.Roles
+    $f = $r[(Get-UiRole $Color)]; if (-not $Color) { $f = $r.Text }
+    $bg = $null; if ($Back) { $bg = $r[(Get-UiRole $Back)]; if ($Back -eq 'AccentBg' -or $Back -eq 'DarkBlue') { $bg = $r.AccentBg } }
+    if ($Script:Ui.Vt) {
+        $e = [char]27
+        $s = "$e[38;2;{0};{1};{2}m" -f $f.R, $f.G, $f.B
+        if ($bg) { $s += "$e[48;2;{0};{1};{2}m" -f $bg.R, $bg.G, $bg.B }
+        Write-Host ($s + $Text + "$e[0m") -NoNewline:$NoNewline
+    } else {
+        $a = @{ Object = $Text; NoNewline = [bool]$NoNewline; ForegroundColor = $f.Console }
+        if ($bg) { $a.BackgroundColor = $bg.Console } elseif ($Script:Ui.Painted) { $a.BackgroundColor = $r.Bg.Console }
+        Write-Host @a
+    }
+}
+function Get-UiWidth {
+    $w = 80; try { $w = [int]$Host.UI.RawUI.WindowSize.Width } catch { }
+    if ($w -lt 40) { $w = 80 }
+    if ($w -gt 120) { $w = 120 }
+    $w
+}
+function Write-UiTitle([string]$Text, [string]$Right) {
+    # Title bar: strong text on the accent background, full width
+    $w = (Get-UiWidth) - 1
+    $l = ' ' + $Text; $rt = ''; if ($Right) { $rt = $Right + ' ' }
+    $pad = $w - $l.Length - $rt.Length; if ($pad -lt 1) { $pad = 1 }
+    $line = $l + (' ' * $pad) + $rt; if ($line.Length -gt $w) { $line = $line.Substring(0, $w) }
+    if ($NoColor) { Write-Host $line; Write-Host (' ' + ('=' * ($w - 2))); return }
+    Write-Ui $line 'White' 'DarkBlue'
+}
+function Write-UiSection([string]$Text) {
+    Write-Host ''
+    Write-Ui (' ' + $Text.ToUpper()) 'Cyan'
+}
+function Write-UiItem([string]$Key, [string]$Label, [string]$Note, [switch]$Locked, [string]$State) {
+    # Menu line: [K] label   state   note. Locked = shown grey with [locked].
+    $k = ('[' + $Key + ']').PadLeft(5)
+    $lb = $Label.PadRight(13)
+    if ($Locked) { Write-Ui ('  ' + $k + ' ' + $lb + ' ' + $Note + '  [locked]') 'DarkGray'; return }
+    if ($NoColor) { Write-Host ('  ' + $k + ' ' + $lb + ' ' + $(if ($State) { $State.PadRight(10) + ' ' } else { '' }) + $Note); return }
+    Write-Ui ('  ' + $k + ' ') 'Cyan' -NoNewline
+    Write-Ui ($lb + ' ') 'White' -NoNewline
+    if ($State) {
+        $sc = 'Gray'; if ($State -match '^(done|OK|Success|NotNeeded|Launched)') { $sc = 'Green' } elseif ($State -match '^(FAILED|Failed|Blocked|refused|REBOOT)') { $sc = 'Red' } elseif ($State -ne '-') { $sc = 'Yellow' }
+        Write-Ui ($State.PadRight(10) + ' ') $sc -NoNewline
+    }
+    Write-Ui $Note 'Gray'
+}
+function Write-UiKeys([string[]]$Keys) {
+    # Bottom key bar: 'K=text' entries
+    $w = (Get-UiWidth) - 1
+    Write-Ui (' ' + ('-' * ($w - 2))) 'DarkGray'
+    Write-Ui (' ' + ($Keys -join '   ')) 'DarkGray'
+}
+function Set-UiClipboard([string]$Text) {
+    # Windows clipboard, PowerShell 2.0 safe: clip.exe (Windows 7 / Server 2008 R2 and later)
+    try {
+        $clip = Join-Path $env:SystemRoot 'System32\clip.exe'
+        if ($env:SystemRoot -and (Test-Path -LiteralPath $clip)) { $Text | & $clip; if ($LASTEXITCODE -eq 0) { return $true } }
+    } catch { }
+    $false
+}
+function Get-UiScreenText {
+    # The text in the console buffer from the last clear to the cursor (what you see and scrolled past)
+    $raw = $Host.UI.RawUI
+    $w = $raw.BufferSize.Width; $h = $raw.CursorPosition.Y + 1
+    if ($h -lt 1 -or $w -lt 1) { return '' }
+    $rect = New-Object System.Management.Automation.Host.Rectangle 0, 0, ($w - 1), ($h - 1)
+    $cells = $raw.GetBufferContents($rect)
+    $lines = New-Object System.Collections.ArrayList
+    for ($y = 0; $y -lt $h; $y++) {
+        $sb = New-Object Text.StringBuilder
+        for ($x = 0; $x -lt $w; $x++) { [void]$sb.Append($cells[$y, $x].Character) }
+        [void]$lines.Add($sb.ToString().TrimEnd())
+    }
+    while ($lines.Count -and -not $lines[$lines.Count - 1]) { $lines.RemoveAt($lines.Count - 1) }
+    (@($lines) -join "`r`n")
+}
+function Copy-UiScreen {
+    # C in a menu: the screen text to the clipboard (optional; nothing is copied unless you press C)
+    if ($NoClipboard) { Write-Ui ' Clipboard is off for this run (-NoClipboard).' 'Yellow'; return $false }
+    $t = ''
+    try { $t = Get-UiScreenText } catch { $t = '' }
+    if (-not $t) { Write-Ui ' Could not read the screen text in this console: select it with the mouse and press Enter instead.' 'Yellow'; return $false }
+    if (Set-UiClipboard $t) { Write-Ui (' Screen copied to the clipboard (' + @($t -split "`r`n").Count + ' lines). It may hold this host''s name: paste it only where the upgrade is handled.') 'Green'; return $true }
+    Write-Ui ' Could not reach the clipboard (clip.exe).' 'Yellow'; $false
+}
+function Clear-UiScreen {
+    # Clears only when the person said yes to clearing (or -ClearScreen Yes)
+    if ($Script:UiClear) { try { Clear-Host } catch { } }
+}
+function Initialize-Ui([string]$Theme, [string]$BackgroundRgb, [string]$TextRgb, [string]$ClearScreen, [string]$SettingsPath) {
+    # Start of a script: saved choices (C:\Temp\VmmUi.txt), then the -Theme / -BackgroundRgb / -TextRgb options win;
+    # at a console, asks whether to clear the screen (-ClearScreen Ask, the default; Yes / No skip the question).
+    $s = Read-UiSettings $SettingsPath
+    if ($Theme) { $s.Theme = $Theme }
+    if ($BackgroundRgb) { $s.BackgroundRgb = $BackgroundRgb }
+    if ($TextRgb) { $s.TextRgb = $TextRgb }
+    $live = Test-UiConsole
+    $Script:UiClear = $false
+    if ($ClearScreen -match '^(?i)y') { $Script:UiClear = $live }
+    elseif ($live -and $ClearScreen -notmatch '^(?i)n') {
+        $a = ''; try { $a = "$(Read-Host ' Clear the screen first? (Y = yes, Enter or N = no)')".Trim() } catch { }
+        $Script:UiClear = ($a -match '^(?i)y')
+    }
+    $th = New-UiTheme $s.Theme $s.BackgroundRgb $s.TextRgb
+    if ($live) { Set-UiTheme $th } else { $Script:Ui = @{ Theme = $th; Vt = $false; Active = $false; Painted = $false; Clear = $false } }
+    Clear-UiScreen
+    if ($th.Problem) { Write-Ui (' Colours: ' + $th.Problem) 'Yellow' }
+}
+function Show-UiColorMenu([string]$SettingsPath, [switch]$NoSave) {
+    # K in a menu: choose a preset, or a background / text colour by RGB. S keeps the choice in $SettingsPath.
+    while ($true) {
+        $cur = $Script:Ui.Theme
+        Write-UiSection 'Colours'
+        $names = @(Get-UiPresetNames)
+        for ($i = 0; $i -lt $names.Count; $i++) {
+            $p = Get-UiPreset $names[$i]
+            $mark = ' '; if ($p.Name -eq $cur.Name) { $mark = '*' }
+            Write-Ui ('  ' + $mark + ('[' + ($i + 1) + ']').PadLeft(4) + ' ' + $p.Name.PadRight(13) + ' ') 'Cyan' -NoNewline
+            Write-Ui $p.About 'Gray'
+        }
+        $bt = 'preset'; if ($cur.Custom) { $b = $cur.Roles.Bg; $t = $cur.Roles.Text; $bt = ('background {0},{1},{2}  text {3},{4},{5}' -f $b.R, $b.G, $b.B, $t.R, $t.G, $t.B) }
+        Write-Ui ('  Now: ' + $cur.Name + ', ' + $bt + ', contrast ' + $cur.Contrast + $(if ($Script:Ui.Vt) { ', 24-bit colour' } else { ', 16 console colours' })) 'DarkGray'
+        Write-Ui '  Sample: ' 'Gray' -NoNewline; Write-Ui 'title ' 'Cyan' -NoNewline; Write-Ui 'OK ' 'Green' -NoNewline; Write-Ui 'warning ' 'Yellow' -NoNewline; Write-Ui 'failed ' 'Red' -NoNewline; Write-Ui 'hint' 'DarkGray'
+        $keys = @('1-' + $names.Count + '=preset', 'B=background RGB', 'T=text RGB', 'R=reset to Console')
+        if (-not $NoSave) { $keys += 'S=save for next time' }
+        $keys += 'Enter=back'
+        Write-UiKeys $keys
+        $a = "$(Read-Host ' Colour')".Trim()
+        if (-not $a) { return }
+        $bg = ''; $tx = ''; if ($cur.Custom) { $bg = ('{0},{1},{2}' -f $cur.Roles.Bg.R, $cur.Roles.Bg.G, $cur.Roles.Bg.B); $tx = ('{0},{1},{2}' -f $cur.Roles.Text.R, $cur.Roles.Text.G, $cur.Roles.Text.B) }
+        $new = $null
+        if ($a -match '^\d{1,2}$' -and [int]$a -ge 1 -and [int]$a -le $names.Count) { $new = New-UiTheme $names[[int]$a - 1] '' '' }
+        elseif ($a -match '^(?i)b$') { $v = "$(Read-Host ' Background colour (#RRGGBB or R,G,B, e.g. #0A1F33 or 10,31,51)')".Trim(); if ($v) { $new = New-UiTheme $cur.Name $v $tx } }
+        elseif ($a -match '^(?i)t$') { $v = "$(Read-Host ' Text colour (#RRGGBB or R,G,B, e.g. #E6EEF5)')".Trim(); if ($v) { $new = New-UiTheme $cur.Name $bg $v } }
+        elseif ($a -match '^(?i)r$') { $new = New-UiTheme 'Console' '' '' }
+        elseif ($a -match '^(?i)s$' -and -not $NoSave) {
+            try {
+                $dir = Split-Path -Parent $SettingsPath
+                [void][IO.Directory]::CreateDirectory($dir)
+                [IO.File]::WriteAllText($SettingsPath, ('Theme=' + $cur.Name + "`r`nBackgroundRgb=" + $bg + "`r`nTextRgb=" + $tx + "`r`n"))
+                Write-Ui (' Saved: ' + $SettingsPath + ' (used by every VMM host script on this host; delete the file to forget it).') 'Green'
+            } catch { Write-Ui (' Could not save ' + $SettingsPath + ': ' + $_.Exception.Message) 'Red' }
+            continue
+        } else { Write-Ui (' No choice ' + $a + '.') 'Yellow'; continue }
+        if (-not $new) { continue }
+        Set-UiTheme $new
+        Clear-UiScreen
+        if ($new.Problem) { Write-Ui (' ' + $new.Problem) 'Yellow' }
+    }
+}
+# VMM-UI-END
 
 # ============================================================== sanitizing
 function Protect-Text([string]$Text) {
@@ -1240,14 +1568,19 @@ function Invoke-CaseMenu($Found, $HostInfo, [string]$At) {
     $cs = @($Found.Cases | Where-Object { $_ })
     while ($true) {
         Write-Host ''
-        Info ' CASES (one per failed attempt, 1 = newest)'
+        Write-UiTitle ('VmmWinErrorScan ' + $ScanVersion + '  |  ' + $HostInfo.Name + '  |  ' + $HostInfo.OS) ('build ' + $HostInfo.Build)
+        Write-UiSection 'Cases (one per failed attempt, 1 = newest)'
         foreach ($k in $cs) { Show-WinCaseLine $k }
-        Mute ' Case number = its report (copied to the clipboard)   Q or Enter = quit'
+        $keys = @('number=that case''s report' + $(if (-not $NoClipboard) { ' (copied)' } else { '' }), 'C=copy screen', 'K=colours', 'Q or Enter=quit')
+        Write-UiKeys $keys
         $a = "$(Read-Host ' Case')".Trim()
         if ($a -match '^(?i)q?$') { return }
+        if ($a -match '^(?i)c$') { [void](Copy-UiScreen); continue }
+        if ($a -match '^(?i)k$') { Show-UiColorMenu 'C:\Temp\VmmUi.txt'; continue }
         $k = $null; if ($a -match '^\d{1,3}$') { $k = @($cs | Where-Object { $_.Id -eq [int]$a })[0] }
-        if (-not $k) { Warn (' No case ' + $a + '. Type a case number or Q.'); continue }
+        if (-not $k) { Warn (' No case ' + $a + '. Type a case number, C, K or Q.'); continue }
         $text = @(Get-ReportText $Found $HostInfo $At $k)
+        Clear-UiScreen
         Write-Host ''; Show-ReportLines $text
         if (-not $NoClipboard) {
             if (Set-ReportClipboard ($text -join "`r`n")) { Good (' Case ' + $k.Id + ' report (TL;DR first) is on the clipboard: paste it into Notepad, an e-mail or an Excel cell comment.') }
@@ -1265,6 +1598,7 @@ try {
     else {
         $at = [DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm:ss')
         $h = Get-HostLine
+        if (Test-Interactive) { Initialize-Ui $Theme $BackgroundRgb $TextRgb $ClearScreen 'C:\Temp\VmmUi.txt' }
         Info (' VmmWinErrorScan ' + $ScanVersion + ' - ' + $h.Name + ' - ' + $h.OS + ' (build ' + $h.Build + ')')
         Mute (' Read-only. Looking back ' + $Days + ' day(s): upgrade summary events, Windows Update failures, setup and CBS log error lines.')
         Write-Host ''
@@ -1293,4 +1627,5 @@ try {
     Bad (' Scan failed: ' + (Protect-Text $_.Exception.Message) + ' (line ' + $_.InvocationInfo.ScriptLineNumber + ')')
     $code = 3
 }
+Restore-UiConsole
 exit $code

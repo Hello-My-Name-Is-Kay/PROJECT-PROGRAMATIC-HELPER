@@ -1,6 +1,6 @@
 {
   "name": "VmMaintenance",
-  "version": "2.25.0",
+  "version": "2.26.0",
   "stage": "alpha",
   "license": "MIT (LICENSE)",
   "summary": "Fleet maintenance console for Windows servers and Azure VMs, with a host agent run inside RDP/RDM.",

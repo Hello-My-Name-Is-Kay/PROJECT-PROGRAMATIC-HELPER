@@ -1,5 +1,27 @@
-<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.25.0 - 2026-12-09:4-48 | 2.24.0 - 2026-12-09:49-84 | 2.23.0 - 2026-12-07:85-109 | 2.22.1 - 2026-12-07:110-129 | 2.22.0 - 2026-12-07:130-153 | 2.21.1 - 2026-12-07:154-175 | 2.21.0 - 2026-12-07:176-216 | 2.20.0 - 2026-11-18:217-242 | 2.19.0 - 2026-11-18:243-306 | 2.18.1 - 2026-11-18:307-322 | 2.18.0 - 2026-11-18:323-343 | 2.17.1 - 2026-11-17:344-374 | 2.17.0 - 2026-11-16:375-405 | 2.16.0 - 2026-11-16:406-433 | 2.15.2 - 2026-11-16:434-448 | 2.15.1 - 2026-11-16:449-469 | 2.15.0 - 2026-11-16:470-527 | 2.14.0 - 2026-11-15:528-548 | 2.13.0 - 2026-11-15:549-578 | 2.12.0 - 2026-11-14:579-601 | 2.11.0 - 2026-11-14:602-620 | 2.10.0 - 2026-11-14:621-639 | 2.9.0 - 2026-11-14:640-652 | 2.8.0 - 2026-11-14:653-666 | 2.7.0 - 2026-11-14:667-684 | 2.6.0 - 2026-11-14:685-692 | 2.5.0 - 2026-11-14:693-705 | 2.4.0 - 2026-11-14:706-716 | 2.3.0 - 2026-11-14:717-731 | 2.2.1 - 2026-11-14:732-738 | 2.2.0 - 2026-11-14:739-746 | 2.1.0 - 2026-11-14:747-764 | 2.0.0 - 2026-11-14:765-770 | 1.0.0 - 2026-11-14:771-776 -->
+<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.26.0 - 2026-12-09:4-25 | 2.25.0 - 2026-12-09:26-70 | 2.24.0 - 2026-12-09:71-106 | 2.23.0 - 2026-12-07:107-131 | 2.22.1 - 2026-12-07:132-151 | 2.22.0 - 2026-12-07:152-175 | 2.21.1 - 2026-12-07:176-197 | 2.21.0 - 2026-12-07:198-238 | 2.20.0 - 2026-11-18:239-264 | 2.19.0 - 2026-11-18:265-328 | 2.18.1 - 2026-11-18:329-344 | 2.18.0 - 2026-11-18:345-365 | 2.17.1 - 2026-11-17:366-396 | 2.17.0 - 2026-11-16:397-427 | 2.16.0 - 2026-11-16:428-455 | 2.15.2 - 2026-11-16:456-470 | 2.15.1 - 2026-11-16:471-491 | 2.15.0 - 2026-11-16:492-549 | 2.14.0 - 2026-11-15:550-570 | 2.13.0 - 2026-11-15:571-600 | 2.12.0 - 2026-11-14:601-623 | 2.11.0 - 2026-11-14:624-642 | 2.10.0 - 2026-11-14:643-661 | 2.9.0 - 2026-11-14:662-674 | 2.8.0 - 2026-11-14:675-688 | 2.7.0 - 2026-11-14:689-706 | 2.6.0 - 2026-11-14:707-714 | 2.5.0 - 2026-11-14:715-727 | 2.4.0 - 2026-11-14:728-738 | 2.3.0 - 2026-11-14:739-753 | 2.2.1 - 2026-11-14:754-760 | 2.2.0 - 2026-11-14:761-768 | 2.1.0 - 2026-11-14:769-786 | 2.0.0 - 2026-11-14:787-792 | 1.0.0 - 2026-11-14:793-798 -->
 # Changelog
+
+## 2.26.0 - 2026-12-09
+
+Host scripts get the laptop's look (Kay, 2026-12-09). Still **alpha**. Rebuild the Extractor (`vmm extractor`), copy
+the new `VmmFallback.ps1`, `VmmRepair.ps1` and `VmmWinErrorScan.ps1`.
+
+- **Same UI block in all four host scripts** (VMM-UI, a test checks the copies match): title bar with host, OS and
+  time; sections; `[key]` menu lines with a state column (done / FAILED / ...); locked change tools in grey; key bar.
+- **Colours:** `K` in every menu: the seven laptop presets plus **Console** (the window's own colours, the default,
+  nothing changes), background and text colour by RGB (`#RRGGBB` or `R,G,B`, contrast below 2 refused). `-Theme`,
+  `-BackgroundRgb`, `-TextRgb` per run; `S` keeps the choice in `C:\Temp\VmmUi.txt` (Extractor: read only, never saved).
+  24-bit colour where the console supports escape sequences, else the nearest of the 16 console colours; the
+  console's own colours come back at exit.
+- **Clear the screen:** at a console, asked once after loading (`-ClearScreen Ask|Yes|No`). The Extractor keeps
+  clearing (default `Yes`); with `Ask` it asks after the result file is saved, so the snapshot still needs no key.
+- **Copy:** `C` in every menu copies the screen text to the clipboard (clip.exe, PowerShell 2.0 safe). Optional:
+  nothing is copied unless you press it. Reports still go to the clipboard as before (`-NoClipboard` to skip).
+- No question, no colour codes and no clipboard change in runs without a console (`-NonInteractive`, `-Tool`,
+  `-Snapshot`, `-Step`, `-Extract`).
+- Tests: VMM-UI block identical in the four scripts and outside the Extractor steps block, PowerShell 2.0 syntax,
+  presets match the laptop presets, RGB parsing, contrast refusal, saved-choice file, colour-name mapping, C / K in
+  every menu.
 
 ## 2.25.0 - 2026-12-09
 
@@ -772,4 +794,4 @@ Release preparation. Still **alpha**: the label is dropped only on Kay's go (see
 
 - Original ten scripts refactored into the VmMaintenance module, all environment values moved to local config.
 
-_Last updated: 2026-12-09 13:05 UTC_
+_Last updated: 2026-12-09 13:55 UTC_

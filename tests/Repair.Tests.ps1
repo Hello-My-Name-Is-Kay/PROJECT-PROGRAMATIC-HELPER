@@ -363,3 +363,93 @@ Describe 'UI colours (presets and RGB codes)' {
         }
     }
 }
+
+Describe 'Host script look (VMM-UI block: presets, RGB, menus, copy screen)' {
+    BeforeAll {
+        $script:uiFiles = @('VmmHostAgent.ps1', 'Fallback\VmmFallback.ps1', 'Repair\VmmRepair.ps1', 'WinError\VmmWinErrorScan.ps1') | ForEach-Object { Join-Path $script:repo ('VmMaintenance\Resources\' + $_) }
+        $script:uiCut = { param($t) $b = $t.IndexOf('# VMM-UI-BEGIN'); $e = $t.IndexOf('# VMM-UI-END'); $b | Should -BeGreaterThan 0; $e | Should -BeGreaterThan $b; $t.Substring($b, $e - $b) }
+        $script:uiText = & $script:uiCut $script:repairText
+        $ua = [System.Management.Automation.Language.Parser]::ParseInput($script:uiText, [ref]$null, [ref]$null)
+        foreach ($fn in $ua.EndBlock.Statements) { if ($fn -is [System.Management.Automation.Language.FunctionDefinitionAst]) { . ([scriptblock]::Create(($fn.Extent.Text -replace '^function\s+', 'function global:'))) } }
+    }
+    AfterAll { $global:Ui = $null }
+    It 'is the same text in the Extractor, the Fallback, the repair tools and the error scan' {
+        foreach ($f in $script:uiFiles) { (& $script:uiCut ([IO.File]::ReadAllText($f))) | Should -BeExactly $script:uiText -Because $f }
+    }
+    It 'is outside the Extractor steps block, so a snapshot extractor keeps it' {
+        $a = [IO.File]::ReadAllText($script:uiFiles[0])
+        $a.IndexOf('# VMM-UI-END') | Should -BeLessThan $a.IndexOf('# VMM-STEPS-BEGIN')
+    }
+    It 'uses only PowerShell 2.0 syntax and no Add-Type, no Set-Clipboard' {
+        foreach ($bad in '\[pscustomobject\]', '\[ordered\]', '::new\(', '\$PSScriptRoot', 'ConvertTo-Json', '::TryParse\(', 'Add-Type', 'Set-Clipboard', '-ErrorAction\s+Ignore', '\?\?', '\?\.', 'Remove-Item', 'Start-Process', 'New-ItemProperty|Set-ItemProperty') {
+            $script:uiText | Should -Not -Match $bad -Because "$bad is not allowed in the host scripts"
+        }
+        $script:uiText | Should -Not -Match '[^\x00-\x7E]'
+        $tk = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($script:uiText, [ref]$tk, [ref]$null)
+        @($tk | Where-Object { $_.Text -match '^-(i|c)?(not)?in$' -or $_.Text -match '^-sh[lr]$' }).Count | Should -Be 0
+    }
+    It 'Console is the default and the first preset; the shared presets have the laptop colours' {
+        (Get-UiPresetNames)[0] | Should -Be 'Console'
+        (New-UiTheme '' '' '').Name | Should -Be 'Console'
+        $lap = InModuleScope VmMaintenance { Get-VmmColorPreset }
+        foreach ($n in $lap.Keys) {
+            $h = Get-UiPreset $n
+            $h | Should -Not -BeNullOrEmpty -Because $n
+            foreach ($r in 'Bg', 'Text', 'Accent', 'Ok', 'Warn', 'Fail') { ('{0},{1},{2}' -f $h[$r].R, $h[$r].G, $h[$r].B) | Should -Be ('{0},{1},{2}' -f $lap[$n][$r].R, $lap[$n][$r].G, $lap[$n][$r].B) -Because "$n $r" }
+        }
+        foreach ($n in (Get-UiPresetNames)) { $h = Get-UiPreset $n; (Get-UiContrast $h.Text $h.Bg) | Should -BeGreaterOrEqual 4.5 -Because $n }
+    }
+    It 'reads RGB as #RRGGBB or R,G,B and refuses anything else' {
+        $c = ConvertFrom-UiRgb '#0A1F33'; "$($c.R),$($c.G),$($c.B)" | Should -Be '10,31,51'
+        (ConvertFrom-UiRgb '10, 31, 51').B | Should -Be 51
+        (ConvertFrom-UiRgb '255,255,255').Console | Should -Be ([ConsoleColor]'White')
+        ConvertFrom-UiRgb '300,1,1' | Should -BeNullOrEmpty
+        ConvertFrom-UiRgb 'blue' | Should -BeNullOrEmpty
+    }
+    It 'refuses unreadable text on a background and names an unknown preset' {
+        $t = New-UiTheme 'Iceberg' '#000000' '#010101'
+        $t.Custom | Should -BeFalse
+        $t.Problem | Should -Match 'not readable'
+        (New-UiTheme 'Neon' '' '').Problem | Should -Match "'Neon' is not a preset"
+        $ok = New-UiTheme 'Forest' '10,31,51' '#E6EEF5'
+        $ok.Custom | Should -BeTrue
+        $ok.Roles.Bg.R | Should -Be 10
+        $ok.Problem | Should -BeNullOrEmpty
+    }
+    It 'reads saved choices and ignores other lines' {
+        $f = Join-Path $script:root 'VmmUi.txt'
+        [IO.File]::WriteAllText($f, "Theme=Amber`r`nBackgroundRgb=1,2,3`r`nHost=should-not-matter`r`n")
+        $s = Read-UiSettings $f
+        $s.Theme | Should -Be 'Amber'
+        $s.BackgroundRgb | Should -Be '1,2,3'
+        $s.TextRgb | Should -Be ''
+        $s.ContainsKey('Host') | Should -BeFalse
+        (Read-UiSettings (Join-Path $script:root 'none.txt')).Theme | Should -Be ''
+    }
+    It 'maps the scripts'' colour names to theme roles' {
+        Get-UiRole 'DarkCyan' | Should -Be 'Accent'
+        Get-UiRole 'Green' | Should -Be 'Ok'
+        Get-UiRole 'DarkYellow' | Should -Be 'Warn'
+        Get-UiRole 'Red' | Should -Be 'Fail'
+        Get-UiRole 'DarkGray' | Should -Be 'Muted'
+        Get-UiRole 'White' | Should -Be 'Strong'
+        Get-UiRole 'Gray' | Should -Be 'Text'
+    }
+    It 'every menu offers C (copy screen) and K (colours), and the Extractor never saves colours' {
+        foreach ($f in $script:uiFiles) {
+            $t = [IO.File]::ReadAllText($f)
+            $t | Should -Match 'Copy-UiScreen' -Because $f
+            $t | Should -Match 'Show-UiColorMenu' -Because $f
+            $t | Should -Match 'Initialize-Ui ' -Because $f
+            $t | Should -Match 'Restore-UiConsole' -Because $f
+            foreach ($p in 'Theme', 'BackgroundRgb', 'TextRgb', 'ClearScreen') { $t | Should -Match ('\[string\]\$' + $p + ' = ') -Because "$f -$p" }
+        }
+        ([IO.File]::ReadAllText($script:uiFiles[0])) | Should -Match "Show-UiColorMenu '' -NoSave"
+        ([IO.File]::ReadAllText($script:uiFiles[0])) | Should -Not -Match "Show-UiColorMenu 'C:"
+    }
+    It 'no question and no colour codes without a console (-NonInteractive): menus stay out of the report' {
+        $r = Invoke-Repair @('-Tool', 'Check', '-DryRun', '-NoFile', '-Theme', 'Amber')
+        $r.Out | Should -Not -Match 'Clear the screen'
+        $r.Out | Should -Not -Match ([regex]::Escape([string][char]27))
+    }
+}
