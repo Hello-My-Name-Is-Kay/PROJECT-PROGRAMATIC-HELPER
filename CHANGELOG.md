@@ -1,5 +1,32 @@
-<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.25.0 - 2026-12-09:4-48 | 2.24.0 - 2026-12-09:49-84 | 2.23.0 - 2026-12-07:85-109 | 2.22.1 - 2026-12-07:110-129 | 2.22.0 - 2026-12-07:130-153 | 2.21.1 - 2026-12-07:154-175 | 2.21.0 - 2026-12-07:176-216 | 2.20.0 - 2026-11-18:217-242 | 2.19.0 - 2026-11-18:243-306 | 2.18.1 - 2026-11-18:307-322 | 2.18.0 - 2026-11-18:323-343 | 2.17.1 - 2026-11-17:344-374 | 2.17.0 - 2026-11-16:375-405 | 2.16.0 - 2026-11-16:406-433 | 2.15.2 - 2026-11-16:434-448 | 2.15.1 - 2026-11-16:449-469 | 2.15.0 - 2026-11-16:470-527 | 2.14.0 - 2026-11-15:528-548 | 2.13.0 - 2026-11-15:549-578 | 2.12.0 - 2026-11-14:579-601 | 2.11.0 - 2026-11-14:602-620 | 2.10.0 - 2026-11-14:621-639 | 2.9.0 - 2026-11-14:640-652 | 2.8.0 - 2026-11-14:653-666 | 2.7.0 - 2026-11-14:667-684 | 2.6.0 - 2026-11-14:685-692 | 2.5.0 - 2026-11-14:693-705 | 2.4.0 - 2026-11-14:706-716 | 2.3.0 - 2026-11-14:717-731 | 2.2.1 - 2026-11-14:732-738 | 2.2.0 - 2026-11-14:739-746 | 2.1.0 - 2026-11-14:747-764 | 2.0.0 - 2026-11-14:765-770 | 1.0.0 - 2026-11-14:771-776 -->
+<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.26.0 - 2026-12-09:4-30 | 2.25.0 - 2026-12-09:31-75 | 2.24.0 - 2026-12-09:76-111 | 2.23.0 - 2026-12-07:112-136 | 2.22.1 - 2026-12-07:137-156 | 2.22.0 - 2026-12-07:157-180 | 2.21.1 - 2026-12-07:181-202 | 2.21.0 - 2026-12-07:203-243 | 2.20.0 - 2026-11-18:244-269 | 2.19.0 - 2026-11-18:270-333 | 2.18.1 - 2026-11-18:334-349 | 2.18.0 - 2026-11-18:350-370 | 2.17.1 - 2026-11-17:371-401 | 2.17.0 - 2026-11-16:402-432 | 2.16.0 - 2026-11-16:433-460 | 2.15.2 - 2026-11-16:461-475 | 2.15.1 - 2026-11-16:476-496 | 2.15.0 - 2026-11-16:497-554 | 2.14.0 - 2026-11-15:555-575 | 2.13.0 - 2026-11-15:576-605 | 2.12.0 - 2026-11-14:606-628 | 2.11.0 - 2026-11-14:629-647 | 2.10.0 - 2026-11-14:648-666 | 2.9.0 - 2026-11-14:667-679 | 2.8.0 - 2026-11-14:680-693 | 2.7.0 - 2026-11-14:694-711 | 2.6.0 - 2026-11-14:712-719 | 2.5.0 - 2026-11-14:720-732 | 2.4.0 - 2026-11-14:733-743 | 2.3.0 - 2026-11-14:744-758 | 2.2.1 - 2026-11-14:759-765 | 2.2.0 - 2026-11-14:766-773 | 2.1.0 - 2026-11-14:774-791 | 2.0.0 - 2026-11-14:792-797 | 1.0.0 - 2026-11-14:798-803 -->
 # Changelog
+
+## 2.26.0 - 2026-12-09
+
+Host scripts get the laptop's look (Kay, 2026-12-09). Still **alpha**. Rebuild the Extractor (`vmm extractor`), copy
+the new `VmmFallback.ps1`, `VmmRepair.ps1` and `VmmWinErrorScan.ps1`.
+
+- **Same UI block in all four host scripts** (VMM-UI, a test checks the copies match): title bar with host, OS and
+  time; sections; `[key]` menu lines with a state column (done / FAILED / ...); locked change tools in grey; key bar.
+- **Colours:** `K` in every menu: the seven laptop presets plus **Console** (the window's own colours, the default,
+  nothing changes), background and text colour by RGB (`#RRGGBB` or `R,G,B`, contrast below 2 refused). `-Theme`,
+  `-BackgroundRgb`, `-TextRgb` per run; `S` keeps the choice in `C:\Temp\VmmUi.txt` (Extractor: read only, never saved).
+  24-bit colour where the console supports escape sequences, else the nearest of the 16 console colours; the
+  console's own colours come back at exit.
+- **Clear the screen:** at a console, asked once after loading (`-ClearScreen Ask|Yes|No`). The Extractor keeps
+  clearing (default `Yes`); with `Ask` it asks after the result file is saved, so the snapshot still needs no key.
+- **Copy:** `C` in every menu copies the screen text to the clipboard (clip.exe, PowerShell 2.0 safe). Optional:
+  nothing is copied unless you press it. Reports still go to the clipboard as before (`-NoClipboard` to skip).
+- No question, no colour codes and no clipboard change in runs without a console (`-NonInteractive`, `-Tool`,
+  `-Snapshot`, `-Step`, `-Extract`).
+- **Free space before an upgrade: at least 50 GB on C:** (Kay, 2026-12-09). New `Policy.MinFreeGB` (default 50) is
+  the floor of `Lansweeper.CriticalGB` / `OkGB` (defaults now 50 / 50; a config with the old 32 / 40 still gets 50):
+  host health Critical, Lansweeper disk report, the Extractor's upgrade gate, the ExpandDisk step, `vmm repair-plan`,
+  `VmmRepair.ps1 -Tool Check` (new `-MinFreeGB`, default 50, vmm passes the setting) and the Fallback
+  (`MinFreeGBOsUpgrade = 50`). Microsoft's own floor (about 20 GB on 64-bit) stays in the error-code notes.
+- Tests: VMM-UI block identical in the four scripts and outside the Extractor steps block, PowerShell 2.0 syntax,
+  presets match the laptop presets, RGB parsing, contrast refusal, saved-choice file, colour-name mapping, C / K in
+  every menu.
 
 ## 2.25.0 - 2026-12-09
 
@@ -772,4 +799,4 @@ Release preparation. Still **alpha**: the label is dropped only on Kay's go (see
 
 - Original ten scripts refactored into the VmMaintenance module, all environment values moved to local config.
 
-_Last updated: 2026-12-09 13:05 UTC_
+_Last updated: 2026-12-09 13:55 UTC_

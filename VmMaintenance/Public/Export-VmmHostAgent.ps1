@@ -62,8 +62,9 @@ function Export-VmmHostAgent {
     $lines.Add('BusinessEnd=' + (Get-VmmSetting 'Schedule.BusinessEnd' -Default '17:00'))
     $lines.Add('OffHoursWeekdays=' + [bool](Get-VmmSetting 'Schedule.AllowChangesOffHoursWeekdays' -Default $true))
     $lines.Add('Holidays=' + (@(Get-VmmSetting 'Schedule.Holidays' -Default @()) -join ','))
-    $lines.Add('OkGB=' + ([string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0}', (Get-VmmSetting 'Lansweeper.OkGB' -Default 40))))
-    $lines.Add('CriticalGB=' + ([string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0}', (Get-VmmSetting 'Lansweeper.CriticalGB' -Default 32))))
+    $rule = Get-VmmFreeSpaceRule   # at least Policy.MinFreeGB (50 GB) free on C: before the upgrade step
+    $lines.Add('OkGB=' + ([string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0}', $rule.OkGB)))
+    $lines.Add('CriticalGB=' + ([string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0}', $rule.CriticalGB)))
     $lines.Add('TargetFolder=' + (Get-VmmSetting 'Staging.TargetFolder' -Default 'C:\Temp'))
     $pt = Get-VmmPolicyTarget
     $lines.Add('ExpectedOs=' + (& $flat (Get-VmmSetting 'Upgrade.ExpectedOs' -Default '')))   # per host below (next hop)

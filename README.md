@@ -1,7 +1,7 @@
-<!-- SUMMARY: VmMaintenance: Windows PowerShell fleet console (vmm) + remote host Extractor for pre-upgrade server maintenance; hosts as tickets with counters, workflow manager (DEFAULT + own workflows), guided RDP steps, known fixes, tickets for IT, host runbook; encrypted store, no stored credentials, environment-agnostic, GitHub updates/issues/PRs; 24-column server inventory; live log pane on every screen, encrypted day logs, next SQL/Windows step per host (vmm path); repair tools for failed upgrades (VmmRepair.ps1); colour presets + RGB; maintenance tools; TL;DR at the top. SECTIONS: TLDR:6-40 | Overview:41-59 | At a glance:60-76 | Quick start:77-100 | Adding machines external dat:101-123 | Media repository:124-152 | Server inventory:153-186 | Snapshot terminal first hand:187-202 | Hands-on staging over RDP RD:203-225 | Extractor the program on the:226-287 | Last fallback no vmm no lapt:288-315 | Console UI:316-365 | CLI:366-445 | GitHub integration:446-462 | OS policy:463-500 | SQL and Windows upgrade path:501-531 | Repair tools failed upgrade:532-573 | Colours:574-587 | Workflow per host:588-610 | Directory tree:611-645 | Where your data lives never:646-665 | Testing:666-679 | Errors:680-694 | Public repository and licenc:695-708 | Future your work AI model wi:709-719 -->
+<!-- SUMMARY: VmMaintenance: Windows PowerShell fleet console (vmm) + remote host Extractor for pre-upgrade server maintenance; hosts as tickets with counters, workflow manager (DEFAULT + own workflows), guided RDP steps, known fixes, tickets for IT, host runbook; encrypted store, no stored credentials, environment-agnostic, GitHub updates/issues/PRs; 24-column server inventory; live log pane on every screen, encrypted day logs, next SQL/Windows step per host (vmm path); repair tools for failed upgrades (VmmRepair.ps1); colour presets + RGB; maintenance tools; TL;DR at the top. SECTIONS: TLDR:6-40 | Overview:41-59 | At a glance:60-76 | Quick start:77-100 | Adding machines external dat:101-123 | Media repository:124-152 | Server inventory:153-186 | Snapshot terminal first hand:187-202 | Hands-on staging over RDP RD:203-225 | Extractor the program on the:226-287 | Last fallback no vmm no lapt:288-315 | Console UI:316-365 | CLI:366-445 | GitHub integration:446-462 | OS policy:463-500 | SQL and Windows upgrade path:501-531 | Repair tools failed upgrade:532-573 | Colours:574-601 | Workflow per host:602-624 | Directory tree:625-659 | Where your data lives never:660-679 | Testing:680-693 | Errors:694-708 | Public repository and licenc:709-722 | Future your work AI model wi:723-733 -->
 # VmMaintenance
 
-**Creator:** Kay (GitHub: Hello-My-Name-Is-Kay) &nbsp;|&nbsp; **Version:** 2.25.0 (alpha) &nbsp;|&nbsp; **This file:** 2026-12-09
+**Creator:** Kay (GitHub: Hello-My-Name-Is-Kay) &nbsp;|&nbsp; **Version:** 2.26.0 (alpha) &nbsp;|&nbsp; **This file:** 2026-12-09
 
 ## TL;DR
 
@@ -547,7 +547,7 @@ and a typed `OVERRIDE <HOST>` (without a console also `-Yes`). It never lifts th
 
 | Tool | Kind | What it does |
 |---|---|---|
-| Check | read-only | OS, edition, admin, free space on C: (20 GB rule), pending restart, `$WINDOWS.~BT` / `~WS` / `Windows.old` sizes, Dynamic Update policy, local ISO or mounted media |
+| Check | read-only | OS, edition, admin, free space on C: (50 GB policy minimum, `-MinFreeGB`), pending restart, `$WINDOWS.~BT` / `~WS` / `Windows.old` sizes, Dynamic Update policy, local ISO or mounted media |
 | Logs | read-only | Panther, Rollback, SafeOS, NewOs logs with age; last errors of setuperr.log; drivers (.sys, oemNN.inf), services and files named in error lines, most frequent first; CompatData BlockMigration; setupmem.dmp; `-CopyLogs` |
 | SetupDiag | read-only | Runs Microsoft SetupDiag (stage `SetupDiag.exe` into C:\Temp) and shows the matching rule |
 | Filters | read-only | `fltmc filters` with the kind from the altitude (antivirus, continuous backup, encryption...) and vendor; third-party boot drivers |
@@ -584,6 +584,20 @@ below 4.5:1 gets a warning and below 2:1 is refused (`-Force` to insist). Saved 
     vmm colors -Preset Graphite
     vmm colors -Background '#101820' -Text '230,230,230'
     vmm colors -Reset
+
+**Host scripts (2.26.0):** the Extractor, `VmmFallback.ps1`, `VmmRepair.ps1` and `VmmWinErrorScan.ps1` have the
+same look on the host: a title bar, sections, `[key]` menu lines with a state column, a key bar at the bottom.
+At a console they ask once after loading **"Clear the screen first?"** (`-ClearScreen Ask`, the default; `Yes` / `No`
+skip the question; the Extractor keeps clearing as before and with `Ask` asks only after its result file is saved).
+In every menu: **`C` = copy the screen to the clipboard** (clip.exe; nothing is copied unless you press it, and the
+reports still go to the clipboard as before unless `-NoClipboard`), **`K` = colours**: the presets above plus
+**Console** (the window's own colours, the default) and a background / text colour by RGB (contrast below 2 refused).
+`-Theme`, `-BackgroundRgb`, `-TextRgb` set them per run; `S` in the colour menu keeps them in `C:\Temp\VmmUi.txt` for
+every host script on that host (the Extractor reads it but never writes it). PowerShell 2.0 safe, nothing compiled:
+24-bit colour on Windows 10 / Server 2016 and later or Windows Terminal, the nearest console colour elsewhere.
+
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\VmmRepair.ps1 -Theme Graphite -ClearScreen Yes
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\VmmWinErrorScan.ps1 -BackgroundRgb '#101820' -TextRgb '230,230,230'
 
 ## Workflow per host
 
@@ -715,4 +729,4 @@ model), signed in with your work account. Every change would come back as a diff
 in the console; no credentials, and no write access outside the vmm config and reports folders.
 Details and the access request text: [docs/AI.md](docs/AI.md).
 
-_Last updated: 2026-12-09 15:30 UTC_
+_Last updated: 2026-12-09 13:55 UTC_

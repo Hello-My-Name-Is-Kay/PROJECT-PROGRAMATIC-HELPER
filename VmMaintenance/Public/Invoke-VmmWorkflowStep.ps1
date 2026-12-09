@@ -202,7 +202,7 @@ function Invoke-VmmWorkflowStep {
                     else { $note = 'Manual check done and confirmed by operator' }
                 }
                 'ExpandDisk' {
-                    $ok = [double](Get-VmmSetting 'Lansweeper.OkGB' -Default 40)
+                    $ok = (Get-VmmFreeSpaceRule).OkGB   # at least Policy.MinFreeGB (50 GB)
                     $free = if ($rec.Check) { [double]$rec.Check.CFreeGB } else { $null }
                     if ($null -ne $free -and $free -ge $ok) { $status = 'NotNeeded'; $note = "C: has $free GB free (>= $ok GB)" }
                     elseif ($isAzure) {

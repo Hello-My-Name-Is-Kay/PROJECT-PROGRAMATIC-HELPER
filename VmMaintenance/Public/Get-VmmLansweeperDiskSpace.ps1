@@ -38,8 +38,9 @@ function Get-VmmLansweeperDiskSpace {
     )
     if (-not $PSBoundParameters.ContainsKey('SqlInstance')) { $SqlInstance = Get-VmmSetting 'Lansweeper.SqlInstance' -Required }
     if (-not $PSBoundParameters.ContainsKey('Database'))    { $Database    = Get-VmmSetting 'Lansweeper.Database' -Default 'lansweeperdb' }
-    if (-not $PSBoundParameters.ContainsKey('CriticalGB'))  { $CriticalGB  = Get-VmmSetting 'Lansweeper.CriticalGB' -Default 32 }
-    if (-not $PSBoundParameters.ContainsKey('OkGB'))        { $OkGB        = Get-VmmSetting 'Lansweeper.OkGB' -Default 40 }
+    $rule = Get-VmmFreeSpaceRule   # Policy.MinFreeGB (50 GB) is the floor of both
+    if (-not $PSBoundParameters.ContainsKey('CriticalGB'))  { $CriticalGB  = [int][math]::Ceiling($rule.CriticalGB) }
+    if (-not $PSBoundParameters.ContainsKey('OkGB'))        { $OkGB        = [int][math]::Ceiling($rule.OkGB) }
     $trustCert = [bool](Get-VmmSetting 'Lansweeper.TrustServerCertificate' -Default $false)
 
     if ($CriticalGB -gt $OkGB) {

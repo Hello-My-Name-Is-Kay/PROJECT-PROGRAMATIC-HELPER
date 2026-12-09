@@ -31,7 +31,8 @@ function Get-VmmRepairPlan {
     }
     & $add 'Logs -CopyLogs' 'ReadOnly' 'Setup logs of the failed attempt: the driver, service or file named around the error; keep a copy before any cleanup'
     & $add 'SetupDiag' 'ReadOnly' 'Microsoft''s rule match for the failure (stage SetupDiag.exe into C:\Temp first)'
-    & $add 'Check' 'ReadOnly' $(if ($null -ne $free -and $free -lt 20) { "C: has $free GB free: below 20 GB. Extend the disk (ExpandDisk step, after hours) or free space first" } else { 'Free space, pending restart, setup leftovers, local ISO' })
+    $minGB = (Get-VmmFreeSpaceRule).CriticalGB
+    & $add 'Check' 'ReadOnly' $(if ($null -ne $free -and $free -lt $minGB) { "C: has $free GB free: below the $minGB GB policy minimum. Extend the disk (ExpandDisk step, after hours) or free space first" } else { 'Free space, pending restart, setup leftovers, local ISO' })
     & $add 'Filters' 'ReadOnly' 'Third-party file system filters (antivirus, backup, encryption) block SAFE_OS and second-boot phases'
     & $add 'Agents' 'ReadOnly' $(if ($agents.Count) { "Known agents on this host: $($agents -join ', '): which to pause or uninstall" } else { 'Antivirus / EDR / backup agents and their uninstall commands' })
     & $add 'Health' 'ReadOnly' 'Is the component store or a system file damaged (decides Dism / Sfc)'
