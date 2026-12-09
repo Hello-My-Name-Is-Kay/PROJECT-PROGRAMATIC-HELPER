@@ -69,6 +69,12 @@ function Invoke-VmmCli {
         'inventory-set' = @{ F = 'Set-VmmInventoryValue'; D = 'set a column by hand   -HostName x[,y] -Field "Server Owner" -Value ".." | -Clear' }
         'helptext' = @{ F = 'New-VmmHelpTextIssue';       D = 'ask for a help text change on GitHub -Field "<column>" | -Screen "<name>" [-Proposed ..]' }
         'fetch'    = @{ F = 'Save-VmmSqlUpdate';          D = 'SQL Server SP/CU per host: download once (cache on the share), copy into host folders [-Preview] [-HostName a,b]' }
+        'repair'   = @{ F = 'Invoke-VmmRepair';           D = 'run a repair tool on a host over WinRM -HostName x -Tool Check|Logs|SetupDiag|Filters|Agents|Health|All|Dism|Sfc|Cleanup|SetupClean|Uninstall|Upgrade [-DryRun] [-ScanOnly] [-Source ..] [-Product ..]' }
+        'repair-tools' = @{ F = 'Get-VmmRepairTool';      D = 'repair tools: read-only or change, allowed now?' }
+        'repair-plan' = @{ F = 'Get-VmmRepairPlan';       D = 'repair plan for a failed upgrade, in order -HostName x' }
+        'repair-coverage' = @{ F = 'Get-VmmRepairCoverage'; D = 'the usual upgrade-failure checklist vs what vmm covers' }
+        'repair-script' = @{ F = 'Export-VmmRepairScript'; D = 'copy VmmRepair.ps1 + VmmWinErrorScan.ps1 for a host [-HostName x (into its share folder)] [-Path dir]' }
+        'colors'   = @{ F = 'Set-VmmColorScheme';         D = 'UI colours: -List | -Preset Iceberg|Midnight|Graphite|Forest|Amber|HighContrast|Light | -Background #RRGGBB -Text R,G,B | -Reset' }
         'path'     = @{ F = 'Get-VmmUpgradePath';         D = 'next step per host for SQL or Windows: state, workflow position, file + language [-HostName a,b] [-NoBuildList]' }
         'path-report' = @{ F = 'Export-VmmUpgradePathReport'; D = 'upgrade path report for the manager e-mail (TXT + CSV) [-HostName a,b] [-Open] [-Clipboard]' }
         'media'    = @{ F = 'Get-VmmMediaReport';         D = 'media repository: OS images by language, host folders, what is missing' }
@@ -108,7 +114,7 @@ function Invoke-VmmCli {
     $fn = $map[$Command].F
     # One vmm at a time: every command that can change something takes the lock first, so a second window
     # stops here instead of overwriting the first one's work. Read-only commands run beside a busy vmm.
-    $readOnly = 'log', 'status', 'tickets', 'workflows', 'plan', 'time', 'progress', 'vpn', 'guide', 'agents', 'media', 'github', 'policy', 'inventory', 'config', 'stage', 'rdp', 'path', 'winerror'
+    $readOnly = 'log', 'status', 'tickets', 'workflows', 'plan', 'time', 'progress', 'vpn', 'guide', 'agents', 'media', 'github', 'policy', 'inventory', 'config', 'stage', 'rdp', 'path', 'winerror', 'repair-tools', 'repair-plan', 'repair-coverage'
     $locked = $false
     if ($Command -notin $readOnly) { $locked = Enter-VmmInstanceLock -Owner "vmm $Command" }
     if ($Command -eq 'ui') { try { & $fn @p } finally { if ($locked) { Exit-VmmInstanceLock } }; return }

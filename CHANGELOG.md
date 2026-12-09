@@ -1,5 +1,37 @@
-<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.23.0 - 2026-12-07:4-28 | 2.22.1 - 2026-12-07:29-48 | 2.22.0 - 2026-12-07:49-72 | 2.21.1 - 2026-12-07:73-94 | 2.21.0 - 2026-12-07:95-135 | 2.20.0 - 2026-11-18:136-161 | 2.19.0 - 2026-11-18:162-225 | 2.18.1 - 2026-11-18:226-241 | 2.18.0 - 2026-11-18:242-262 | 2.17.1 - 2026-11-17:263-293 | 2.17.0 - 2026-11-16:294-324 | 2.16.0 - 2026-11-16:325-352 | 2.15.2 - 2026-11-16:353-367 | 2.15.1 - 2026-11-16:368-388 | 2.15.0 - 2026-11-16:389-446 | 2.14.0 - 2026-11-15:447-467 | 2.13.0 - 2026-11-15:468-497 | 2.12.0 - 2026-11-14:498-520 | 2.11.0 - 2026-11-14:521-539 | 2.10.0 - 2026-11-14:540-558 | 2.9.0 - 2026-11-14:559-571 | 2.8.0 - 2026-11-14:572-585 | 2.7.0 - 2026-11-14:586-603 | 2.6.0 - 2026-11-14:604-611 | 2.5.0 - 2026-11-14:612-624 | 2.4.0 - 2026-11-14:625-635 | 2.3.0 - 2026-11-14:636-650 | 2.2.1 - 2026-11-14:651-657 | 2.2.0 - 2026-11-14:658-665 | 2.1.0 - 2026-11-14:666-683 | 2.0.0 - 2026-11-14:684-689 | 1.0.0 - 2026-11-14:690-695 -->
+<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.24.0 - 2026-12-09:4-35 | 2.23.0 - 2026-12-07:36-60 | 2.22.1 - 2026-12-07:61-80 | 2.22.0 - 2026-12-07:81-104 | 2.21.1 - 2026-12-07:105-126 | 2.21.0 - 2026-12-07:127-167 | 2.20.0 - 2026-11-18:168-193 | 2.19.0 - 2026-11-18:194-257 | 2.18.1 - 2026-11-18:258-273 | 2.18.0 - 2026-11-18:274-294 | 2.17.1 - 2026-11-17:295-325 | 2.17.0 - 2026-11-16:326-356 | 2.16.0 - 2026-11-16:357-384 | 2.15.2 - 2026-11-16:385-399 | 2.15.1 - 2026-11-16:400-420 | 2.15.0 - 2026-11-16:421-478 | 2.14.0 - 2026-11-15:479-499 | 2.13.0 - 2026-11-15:500-529 | 2.12.0 - 2026-11-14:530-552 | 2.11.0 - 2026-11-14:553-571 | 2.10.0 - 2026-11-14:572-590 | 2.9.0 - 2026-11-14:591-603 | 2.8.0 - 2026-11-14:604-617 | 2.7.0 - 2026-11-14:618-635 | 2.6.0 - 2026-11-14:636-643 | 2.5.0 - 2026-11-14:644-656 | 2.4.0 - 2026-11-14:657-667 | 2.3.0 - 2026-11-14:668-682 | 2.2.1 - 2026-11-14:683-689 | 2.2.0 - 2026-11-14:690-697 | 2.1.0 - 2026-11-14:698-715 | 2.0.0 - 2026-11-14:716-721 | 1.0.0 - 2026-11-14:722-727 -->
 # Changelog
+
+## 2.24.0 - 2026-12-09
+
+Repair tools for a failed Windows upgrade, a stronger console UI and colour settings. Still **alpha**. Copy the new
+`VmmWinErrorScan.ps1`, rebuild the Extractor with `vmm extractor`, copy the new `VmmFallback.ps1`; copy
+`VmmRepair.ps1` to hosts with `vmm repair-script`.
+
+- **Gap check** of the usual upgrade-failure checklist (Panther/Rollback logs, SetupDiag, upgrade path, AV/EDR/backup
+  and filter drivers, disk space, DISM, sfc, `$WINDOWS.~BT`/`~WS`, local ISO, Dynamic Update, setupact/setuperr
+  analysis): before 2.24.0 3 covered, 6 partial, 3 missing; now every item has a tool. `vmm repair-coverage`.
+- **Repair tools on the host:** `Resources\Repair\VmmRepair.ps1` (PowerShell 2.0 to 7). Read-only any time: Check,
+  Logs (drivers, services and files named in error lines, CompatData blocks, `-CopyLogs`), SetupDiag, Filters
+  (`fltmc`, kind from the altitude, vendor), Agents (AV/EDR, backup, encryption, VDI, uninstall command), Health
+  (`DISM /CheckHealth`, `/ScanHealth` with `-Deep`, `sfc /verifyonly`). After hours only, typed confirmation, never
+  on a client OS without orders: Dism (RestoreHealth), Sfc, Cleanup (StartComponentCleanup), SetupClean (delete
+  `$WINDOWS.~BT` / `$WINDOWS.~WS`), Uninstall (one agent), Upgrade (local ISO, `/DynamicUpdate Disable`, matching
+  image index; `-ScanOnly` = compatibility scan). The script checks the Lisbon window itself, refuses while setup
+  runs or a restart is pending, `-DryRun` shows the commands. Report in `C:\Temp\VmmRepair` + clipboard.
+- **Repair tools on the laptop:** `R` in the main menu, `F` on a host: run a tool over WinRM (`vmm repair`, same
+  rules checked first, last 30 runs kept on the host), the command for RDP when there is no host or route,
+  `P` plan (`vmm repair-plan`: the tools in order for the host's failed case), `C` coverage, `X` copy the script
+  into the host's share folder (`vmm repair-script`; staging puts it in `C:\Temp\VmmRepair`), `D` dry run.
+- **0x8007001F-0x20006 (SAFE_OS / REPLICATE_OC)** has its own research entry in the case report (Extractor,
+  Fallback, `VmmWinErrorScan.ps1`): filter/storage drivers, incomplete `$WINDOWS.~BT`, damaged component store,
+  Dynamic Update; steps = the checklist above.
+- **Colours:** `C` in the main menu or Settings, `vmm colors`: presets Iceberg (default, unchanged), Midnight,
+  Graphite, Forest, Amber, HighContrast, Light, or your own background and text colour as `#RRGGBB` / `R,G,B`.
+  Contrast checked (warning below 4.5:1, refused below 2:1). Saved as `UI.Theme`, `UI.BackgroundRgb`, `UI.TextRgb`.
+  The console's default text colour follows the theme too (light themes work for plain output).
+- **Console UI:** the time rule is a coloured bar (green change window / orange business hours); long lists have a
+  scroll bar; the status line explains the selected row where a screen has details; main menu section "Fix a
+  failed upgrade"; Settings list the colour keys; `Upgrade.CommandLine` example includes `/dynamicupdate disable`.
 
 ## 2.23.0 - 2026-12-07
 
@@ -691,4 +723,4 @@ Release preparation. Still **alpha**: the label is dropped only on Kay's go (see
 
 - Original ten scripts refactored into the VmMaintenance module, all environment values moved to local config.
 
-_Last updated: 2026-12-07 14:54 UTC_
+_Last updated: 2026-12-09 13:05 UTC_

@@ -5,6 +5,8 @@ function Invoke-VmmListView {
     # (Green/Yellow/Red or Ok/Warn/Fail: a small coloured block in front of neutral text), DarkGray (muted
     # text) or anything else (plain text). The selected row is the deep iceberg bar.
     # @{ Text; Header = $true } is a section title: muted, and the cursor steps over it.
+    # @{ ...; Detail = 'text' }: shown on the status line while that row is selected (once the cursor moved, or when
+    # there is no -Status). A scroll bar on the right shows where a long list is.
     # On every screen: F2 shows/hides the live
     # log pane at the bottom (Log.PaneLines rows, refreshed as lines arrive), F3 opens the full log.
     [CmdletBinding()]
@@ -25,6 +27,7 @@ function Invoke-VmmListView {
     $lastSeq = -1
     $dir = 1
     $paneLines = 6
+    $moved = $false
     try { $paneLines = [math]::Min(20, [math]::Max(2, [int](Get-VmmSetting 'Log.PaneLines' -Default 6))) } catch { }
     $script:VmmTuiListActive = $true
     try {
@@ -61,8 +64,20 @@ function Invoke-VmmListView {
                     else { Write-VmmTuiLine -Row ($listTop + $i) -Text $text -Role $(if ($role -eq 'Muted') { 'Muted' } else { 'Text' }) -Mark $mark }
                 } else { Write-VmmTuiLine -Row ($listTop + $i) -Text '' }
             }
+            if ($Rows.Count -gt $visible -and $visible -ge 3 -and [Console]::WindowWidth -gt 20) {
+                # Scroll bar in the last column: track in Muted, thumb in Accent
+                $thumb = [math]::Max(1, [int][math]::Floor($visible * $visible / $Rows.Count))
+                $pos = [int][math]::Round(($visible - $thumb) * $offset / [math]::Max(1, $Rows.Count - $visible))
+                for ($i = 0; $i -lt $visible; $i++) {
+                    [Console]::SetCursorPosition([Console]::WindowWidth - 2, $listTop + $i + [Console]::WindowTop)
+                    $on = $i -ge $pos -and $i -lt $pos + $thumb
+                    Write-VmmColor $(if ($on) { '#' } else { '|' }) -Role $(if ($on) { 'Accent' } else { 'Muted' }) -NoNewline -Always
+                }
+            }
             $more = if ($Rows.Count -gt $visible) { "  [$($Selected + 1)/$($Rows.Count)]" } else { '' }
-            Write-VmmTuiLine -Row ([Console]::WindowHeight - 2) -Text (" $Status$more") -Role $(if ($Status -match '^(POLICY|WARN|No terminal route|Open blocker|Snapshot gaps|Agents:)') { 'Warn' } else { 'Text' })
+            $line = $Status
+            if ($Rows.Count -and $Rows[$Selected].Detail -and ($moved -or -not $Status)) { $line = "$($Rows[$Selected].Detail)" }
+            Write-VmmTuiLine -Row ([Console]::WindowHeight - 2) -Text (" $line$more") -Role $(if ($line -match '^(POLICY|WARN|No terminal route|Open blocker|Snapshot gaps|Agents:)') { 'Warn' } else { 'Text' })
             $logKey = if ($pane) { 'F2 hide log' } else { 'F2 show log' }
             Write-VmmTuiLine -Row ([Console]::WindowHeight - 1) -Text " $Help | $logKey | F3 full log" -Role Text -BgRole BarBg
             if (-not $pane) { Write-VmmTuiLine -Row ([Console]::WindowHeight - 3) -Text '' }
@@ -77,7 +92,7 @@ function Invoke-VmmListView {
         $e = Read-VmmInput -TimeoutMs 1000
         switch ($e.Type) {
             'Tick' { continue }
-            'Wheel' { if ($e.Delta -gt 0) { $Selected -= 3; $dir = -1 } else { $Selected += 3; $dir = 1 }; $dirty = $true }
+            'Wheel' { $moved = $true; if ($e.Delta -gt 0) { $Selected -= 3; $dir = -1 } else { $Selected += 3; $dir = 1 }; $dirty = $true }
             'Click' {
                 $i = $e.Y - $listTop
                 if ($i -ge 0 -and $i -lt $visible -and ($offset + $i) -lt $Rows.Count -and -not $Rows[$offset + $i].Header) {
@@ -91,6 +106,7 @@ function Invoke-VmmListView {
             }
             'Key' {
                 $dirty = $true
+                if ($e.VK -in 33, 34, 35, 36, 38, 40) { $moved = $true }
                 switch ($e.VK) {
                     38 { $Selected--; $dir = -1; break }                       # Up
                     40 { $Selected++; $dir = 1; break }                        # Down

@@ -44,6 +44,9 @@ function Show-VmmSettingsScreen {
         @('Reports.ManagerName', 'Greeting name in blocker reports (optional)')
         @('UI.Mouse', 'Mouse support in this console')
         @('UI.TrueColor', 'Auto | true | false: 24-bit theme colours (false = the 16 console colours)')
+        @('UI.Theme', 'Colour preset: Iceberg | Midnight | Graphite | Forest | Amber | HighContrast | Light (C = colour screen)')
+        @('UI.BackgroundRgb', 'Your background colour: #RRGGBB or R,G,B (empty = the preset''s)')
+        @('UI.TextRgb', 'Your text colour: #RRGGBB or R,G,B (empty = the preset''s)')
         @('GitHub.Repo', 'owner/name of the repository (updates, issues, PRs); issues are as visible as the repository')
         @('GitHub.SourcePath', 'Local git clone used by update and pull requests')
         @('GitHub.CheckOnStart', 'Check for updates when vmm starts')
@@ -70,15 +73,21 @@ function Show-VmmSettingsScreen {
             @{ Text = ('{0,-38} {1,-30} {2}' -f $k[0], ("$v" -replace '^(.{0,30}).*', '$1'), $k[1]) }
         }
         $r = Invoke-VmmListView -Title "Settings - $script:VmmConfigPath" -ColumnHeader ('  {0,-38} {1,-30} {2}' -f 'Setting', 'Value', 'Meaning') `
-             -Rows @($rows) -Selected $sel -Status $status -Hotkeys @('E') -Help 'Enter edit | E open config in Notepad (packages, tags) | Esc back'
+             -Rows @($rows) -Selected $sel -Status $status -Hotkeys @('E', 'C') -Help 'Enter edit | C colours (presets, RGB) | E open config in Notepad (packages, tags) | Esc back'
         $sel = $r.Index; $status = ''
         switch ($r.Action) {
             'Esc'   { return }
+            'C'     { Show-VmmColorScreen; Clear-Host }
             'E'     { Start-Process notepad.exe -ArgumentList "`"$script:VmmConfigPath`"" -Wait; try { Import-VmmConfig -Path $script:VmmConfigPath | Out-Null; $status = 'Config reloaded' } catch { $status = "Config error: $($_.Exception.Message.Split([Environment]::NewLine)[0])" }; Clear-Host }
             'Enter' {
                 $k = $keys[$r.Index][0]
                 $v = Read-VmmPrompt "New value for $k (empty = cancel)"
-                if ($v) { try { Set-VmmSetting -Name $k -Value $v; $status = "$k updated" } catch { $status = $_.Exception.Message.Split([Environment]::NewLine)[0] } }
+                if ($k -match '^UI\.(Theme|BackgroundRgb|TextRgb)$') {
+                    # Colours: validated (preset name, RGB code, contrast) and applied at once
+                    $cp = @{}; $cp[@{ 'UI.Theme' = 'Preset'; 'UI.BackgroundRgb' = 'Background'; 'UI.TextRgb' = 'Text' }[$k]] = $v
+                    if ($v) { try { Set-VmmColorScheme @cp 6>$null | Out-Null; $status = "$k updated" } catch { $status = $_.Exception.Message.Split([Environment]::NewLine)[0] } }
+                }
+                elseif ($v) { try { Set-VmmSetting -Name $k -Value $v; $status = "$k updated"; if ($k -like 'UI.*') { [void](Get-VmmTheme -Refresh); Set-VmmConsoleBackground } } catch { $status = $_.Exception.Message.Split([Environment]::NewLine)[0] } }
                 Clear-Host
             }
         }
