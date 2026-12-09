@@ -331,7 +331,7 @@ function Get-UiScreenText {
     $lines = New-Object System.Collections.ArrayList
     for ($y = 0; $y -lt $h; $y++) {
         $sb = New-Object Text.StringBuilder
-        for ($x = 0; $x -lt $w; $x++) { [void]$sb.Append($cells[$y, $x].Character) }
+        for ($x = 0; $x -lt $w; $x++) { $cell = $cells.GetValue($y, $x); [void]$sb.Append($cell.Character) }
         [void]$lines.Add($sb.ToString().TrimEnd())
     }
     while ($lines.Count -and -not $lines[$lines.Count - 1]) { $lines.RemoveAt($lines.Count - 1) }
