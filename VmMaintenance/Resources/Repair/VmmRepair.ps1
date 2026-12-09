@@ -227,8 +227,8 @@ function Get-LisbonTime([DateTime]$Utc) {
         return [TimeZoneInfo]::ConvertTimeFromUtc($Utc, $tz)
     } catch { }
     $y = $Utc.Year
-    $m = New-Object DateTime $y, 3, 31, 1, 0, 0; while ($m.DayOfWeek -ne 'Sunday') { $m = $m.AddDays(-1) }
-    $o = New-Object DateTime $y, 10, 31, 1, 0, 0; while ($o.DayOfWeek -ne 'Sunday') { $o = $o.AddDays(-1) }
+    $m = New-Object DateTime $y, 3, 31, 1, 0, 0; for ($i = 0; $i -lt 7 -and $m.DayOfWeek -ne 'Sunday'; $i++) { $m = $m.AddDays(-1) }
+    $o = New-Object DateTime $y, 10, 31, 1, 0, 0; for ($i = 0; $i -lt 7 -and $o.DayOfWeek -ne 'Sunday'; $i++) { $o = $o.AddDays(-1) }
     if ($Utc -ge $m -and $Utc -lt $o) { return $Utc.AddHours(1) }
     $Utc
 }

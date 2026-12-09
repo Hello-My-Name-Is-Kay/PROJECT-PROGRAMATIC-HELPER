@@ -17,7 +17,7 @@ BeforeAll {
     $script:Ps = (Get-Process -Id $PID).Path
     function script:Import-RepairFunction([string[]]$Name) {
         foreach ($fn in $script:repairAst.EndBlock.Statements) {
-            if ($fn -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $Name -contains $fn.Name) { . ([scriptblock]::Create($fn.Extent.Text)) }
+            if ($fn -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $Name -contains $fn.Name) { . ([scriptblock]::Create(($fn.Extent.Text -replace '^function\s+', 'function global:'))) }   # global: a plain dot-source here would end with this function
         }
     }
     function script:Invoke-Repair([string[]]$ArgumentList) {
@@ -100,8 +100,8 @@ Describe 'Host repair script (VmmRepair.ps1)' {
     It 'Lisbon time without the time zone database follows the EU rule' {
         Import-RepairFunction 'Get-LisbonTime'
         $Script:Inv = [Globalization.CultureInfo]::InvariantCulture
-        (Get-LisbonTime ([DateTime]::new(2026, 7, 15, 16, 30, 0, 'Utc'))).Hour | Should -Be 17
-        (Get-LisbonTime ([DateTime]::new(2026, 12, 9, 16, 30, 0, 'Utc'))).Hour | Should -Be 16
+        (Get-LisbonTime (New-Object DateTime 2026, 7, 15, 16, 30, 0, ([DateTimeKind]::Utc))).Hour | Should -Be 17
+        (Get-LisbonTime (New-Object DateTime 2026, 12, 9, 16, 30, 0, ([DateTimeKind]::Utc))).Hour | Should -Be 16
     }
     It 'filter drivers: fltmc output parsed, altitude read as the kind of filter' {
         Import-RepairFunction 'ConvertFrom-Fltmc', 'Get-FilterKind'
@@ -165,7 +165,7 @@ Describe 'Repair tools (laptop)' {
     It 'coverage lists the 12 checklist items with a tool for each' {
         $c = @(Get-VmmRepairCoverage -PassThru)
         $c.Count | Should -Be 12
-        @($c | Where-Object { $_.Before -eq 'Missing' }).Item | Should -Contain 'sfc /scannow'
+        @($c | Where-Object { $_.Before -eq 'Missing' } | ForEach-Object { $_.Item }) | Should -Contain 'sfc /scannow'
         @($c | Where-Object { -not $_.Now }).Count | Should -Be 0
     }
     It 'tool list: change tools are locked in business hours' {
