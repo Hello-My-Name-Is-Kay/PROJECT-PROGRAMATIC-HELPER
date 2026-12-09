@@ -1,4 +1,4 @@
-<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.24.0 - 2026-12-09:4-35 | 2.23.0 - 2026-12-07:36-60 | 2.22.1 - 2026-12-07:61-80 | 2.22.0 - 2026-12-07:81-104 | 2.21.1 - 2026-12-07:105-126 | 2.21.0 - 2026-12-07:127-167 | 2.20.0 - 2026-11-18:168-193 | 2.19.0 - 2026-11-18:194-257 | 2.18.1 - 2026-11-18:258-273 | 2.18.0 - 2026-11-18:274-294 | 2.17.1 - 2026-11-17:295-325 | 2.17.0 - 2026-11-16:326-356 | 2.16.0 - 2026-11-16:357-384 | 2.15.2 - 2026-11-16:385-399 | 2.15.1 - 2026-11-16:400-420 | 2.15.0 - 2026-11-16:421-478 | 2.14.0 - 2026-11-15:479-499 | 2.13.0 - 2026-11-15:500-529 | 2.12.0 - 2026-11-14:530-552 | 2.11.0 - 2026-11-14:553-571 | 2.10.0 - 2026-11-14:572-590 | 2.9.0 - 2026-11-14:591-603 | 2.8.0 - 2026-11-14:604-617 | 2.7.0 - 2026-11-14:618-635 | 2.6.0 - 2026-11-14:636-643 | 2.5.0 - 2026-11-14:644-656 | 2.4.0 - 2026-11-14:657-667 | 2.3.0 - 2026-11-14:668-682 | 2.2.1 - 2026-11-14:683-689 | 2.2.0 - 2026-11-14:690-697 | 2.1.0 - 2026-11-14:698-715 | 2.0.0 - 2026-11-14:716-721 | 1.0.0 - 2026-11-14:722-727 -->
+<!-- SUMMARY: VmMaintenance release history. SECTIONS: 2.24.0 - 2026-12-09:4-39 | 2.23.0 - 2026-12-07:40-64 | 2.22.1 - 2026-12-07:65-84 | 2.22.0 - 2026-12-07:85-108 | 2.21.1 - 2026-12-07:109-130 | 2.21.0 - 2026-12-07:131-171 | 2.20.0 - 2026-11-18:172-197 | 2.19.0 - 2026-11-18:198-261 | 2.18.1 - 2026-11-18:262-277 | 2.18.0 - 2026-11-18:278-298 | 2.17.1 - 2026-11-17:299-329 | 2.17.0 - 2026-11-16:330-360 | 2.16.0 - 2026-11-16:361-388 | 2.15.2 - 2026-11-16:389-403 | 2.15.1 - 2026-11-16:404-424 | 2.15.0 - 2026-11-16:425-482 | 2.14.0 - 2026-11-15:483-503 | 2.13.0 - 2026-11-15:504-533 | 2.12.0 - 2026-11-14:534-556 | 2.11.0 - 2026-11-14:557-575 | 2.10.0 - 2026-11-14:576-594 | 2.9.0 - 2026-11-14:595-607 | 2.8.0 - 2026-11-14:608-621 | 2.7.0 - 2026-11-14:622-639 | 2.6.0 - 2026-11-14:640-647 | 2.5.0 - 2026-11-14:648-660 | 2.4.0 - 2026-11-14:661-671 | 2.3.0 - 2026-11-14:672-686 | 2.2.1 - 2026-11-14:687-693 | 2.2.0 - 2026-11-14:694-701 | 2.1.0 - 2026-11-14:702-719 | 2.0.0 - 2026-11-14:720-725 | 1.0.0 - 2026-11-14:726-731 -->
 # Changelog
 
 ## 2.24.0 - 2026-12-09
@@ -29,6 +29,10 @@ Repair tools for a failed Windows upgrade, a stronger console UI and colour sett
   Graphite, Forest, Amber, HighContrast, Light, or your own background and text colour as `#RRGGBB` / `R,G,B`.
   Contrast checked (warning below 4.5:1, refused below 2:1). Saved as `UI.Theme`, `UI.BackgroundRgb`, `UI.TextRgb`.
   The console's default text colour follows the theme too (light themes work for plain output).
+- **Business-hours override for repairs (off by default):** for a machine nobody is using, only when
+  `Repair.AllowHoursOverride` is `$true`: `-Override -OverrideReason '..'` (10+ characters), a typed
+  `OVERRIDE <HOST>` that `-Confirmed` / `-Yes` at a console do not skip, recorded with the other overrides (daily
+  report) and in the host report; `O` on the repair screen. Refusals show Lisbon, France and host time.
 - **Console UI:** the time rule is a coloured bar (green change window / orange business hours); long lists have a
   scroll bar; the status line explains the selected row where a screen has details; main menu section "Fix a
   failed upgrade"; Settings list the colour keys; `Upgrade.CommandLine` example includes `/dynamicupdate disable`.

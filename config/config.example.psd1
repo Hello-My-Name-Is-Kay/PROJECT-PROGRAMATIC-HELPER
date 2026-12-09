@@ -215,6 +215,11 @@
         TextRgb = ''             # your text colour, '#RRGGBB' or 'R,G,B' (empty = the preset's); vmm colors -Text ..
     }
 
+    # Repair tools (VmmRepair.ps1, R in the menu): changes only in the change window
+    Repair = @{
+        AllowHoursOverride = $false   # $true = vmm repair -Override -OverrideReason '..' may change a machine nobody uses in business hours (typed OVERRIDE <HOST>, recorded)
+    }
+
     # Fleet OS policy
     Policy = @{
         TargetOs           = '*Server 2019*'                    # goal for every machine

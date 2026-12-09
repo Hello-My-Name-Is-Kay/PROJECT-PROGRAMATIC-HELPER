@@ -6,7 +6,7 @@ function Show-VmmRepairScreen {
     # X = copy the script for the host, D = dry run on/off.
     [CmdletBinding()]
     param([string]$HostName)
-    $sel = 1; $status = ''; $dry = $false
+    $sel = 1; $status = ''; $dry = $false; $ovr = ''   # $ovr = business-hours override reason for the next change run
     while ($true) {
         $w = Get-VmmTimeWindow
         $cat = @(Get-VmmRepairCatalog)
@@ -20,11 +20,18 @@ function Show-VmmRepairScreen {
             }
         }
         $target = if ($HostName) { "host $HostName (WinRM)" } else { 'no host: Enter shows the command for the host (H picks one)' }
+        if ($ovr) { $target += ' - BUSINESS-HOURS OVERRIDE ARMED' }
         $r = Invoke-VmmListView -Title "Repair tools - $target$(if ($dry) { ' - DRY RUN' })" -ColumnHeader ('  {0,-11} {1}' -f 'Tool', 'What it does') -Rows $rows -Selected $sel -Status $status `
-             -Hotkeys @('H', 'P', 'C', 'X', 'D', 'L') -Help 'Enter run | H host | P plan | C checklist coverage | X copy script for the host | D dry run | L list + rules | Esc back'
+             -Hotkeys @('H', 'P', 'C', 'X', 'D', 'L', 'O') -Help 'Enter run | H host | P plan | C checklist coverage | X copy script for the host | D dry run | O override hours (machine not in use) | L list + rules | Esc back'
         $sel = $r.Index; $status = ''
         switch ($r.Action) {
             'Esc' { return }
+            'O' { if ($ovr) { $ovr = ''; $status = 'Override disarmed'; continue }
+                  if ($w.ChangesAllowed) { $status = 'Change window is open: no override needed'; continue }
+                  if (-not [bool](Get-VmmSetting 'Repair.AllowHoursOverride' -Default $false)) { $status = 'WARN: business-hours override is off (Settings: Repair.AllowHoursOverride = true, only if agreed with your manager)'; continue }
+                  $v = Read-VmmPrompt 'Override business hours for the next change on a machine NOBODY is using. Reason (who confirmed it, 10+ characters), empty = cancel'
+                  Clear-Host
+                  if ("$v".Trim().Length -ge 10) { $ovr = "$v".Trim(); $status = 'WARN: override armed for the next change tool (you still type OVERRIDE <HOST>)' } elseif ($v) { $status = 'WARN: reason too short (10+ characters), override not armed' } }
             'D' { $dry = -not $dry; $status = "Dry run $(if ($dry) { 'ON: tools show the commands and run nothing' } else { 'off' })" }
             'H' { $h = Read-VmmPrompt 'Host name (empty = no host)'; $HostName = if ($h) { $h.Trim() } else { '' }; Clear-Host
                   if ($HostName) { try { [void](Get-VmmHostRecord -Store (Read-VmmStore) -Name $HostName) } catch { $status = "WARN: $($_.Exception.Message.Split([Environment]::NewLine)[0])"; $HostName = '' } } }
@@ -47,7 +54,8 @@ function Show-VmmRepairScreen {
                     })
                 } else {
                     $tn = $t.Name; $hn = $HostName; $d = $dry
-                    [void](Invoke-VmmTuiAction -Title "$hn - VmmRepair $tn$(if ($d) { ' (dry run)' })" -TicketHost $hn -TicketStep "Repair $tn" -Action { Invoke-VmmRepair -HostName $hn -Tool $tn -DryRun:$d | Out-Null })
+                    $op = @{}; if ($ovr -and $t.Class -eq 'Change' -and -not $w.ChangesAllowed) { $op = @{ Override = $true; OverrideReason = $ovr }; $ovr = '' }
+                    [void](Invoke-VmmTuiAction -Title "$hn - VmmRepair $tn$(if ($d) { ' (dry run)' })$(if ($op.Override) { ' - BUSINESS-HOURS OVERRIDE' })" -TicketHost $hn -TicketStep "Repair $tn" -Action { Invoke-VmmRepair -HostName $hn -Tool $tn -DryRun:$d @op | Out-Null })
                 }
             }
         }

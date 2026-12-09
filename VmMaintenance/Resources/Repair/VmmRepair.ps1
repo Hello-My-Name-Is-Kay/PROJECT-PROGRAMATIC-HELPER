@@ -80,6 +80,12 @@
     Logs also copies the setup logs into the report folder.
 .PARAMETER AllowClientOs
     Change tools on a client OS (Windows 10/11...): only with orders for this host.
+.PARAMETER Override
+    Change tool in business hours on a machine nobody is using (default: refused). Needs -OverrideReason, and a typed
+    OVERRIDE <HOST> at a console (without a console also -Yes). Written into the report. vmm only sends it when
+    Repair.AllowHoursOverride is on.
+.PARAMETER OverrideReason
+    Why the override is safe (who confirmed the machine is not in use), 10 characters or more.
 .PARAMETER BusinessStart
     Business hours start, Lisbon time (default 08:00).
 .PARAMETER BusinessEnd
@@ -107,6 +113,8 @@ param(
     [switch]$Deep,
     [switch]$CopyLogs,
     [switch]$AllowClientOs,
+    [switch]$Override,
+    [string]$OverrideReason = '',
     [string]$BusinessStart = '08:00',
     [string]$BusinessEnd = '17:00',
     [switch]$NoOffHoursWeekdays,
@@ -251,7 +259,8 @@ function Get-Window {
             $next = $next.AddMinutes(15)
         }
     }
-    New-Object PSObject -Property @{ Zone = $z; Allowed = $allowed; Mode = $mode; Next = $next }
+    # France (Paris) follows the same EU summer-time rule one hour ahead of Lisbon
+    New-Object PSObject -Property @{ Zone = $z; Allowed = $allowed; Mode = $mode; Next = $next; France = $z.AddHours(1); Local = $utc.ToLocalTime() }
 }
 
 # ============================================================== catalogue
@@ -312,9 +321,30 @@ function Test-Interactive {
 function Test-ChangeGate([string]$Name) {
     # The work rules, in this order: business hours, client OS, administrator. $true = the change may run.
     $w = Get-Window
+    $when = 'Lisbon ' + $w.Zone.ToString('ddd HH:mm', $Script:Inv) + ' / France ' + $w.France.ToString('HH:mm', $Script:Inv) + ' / this host ' + $w.Local.ToString('HH:mm', $Script:Inv)
+    if (-not $w.Allowed -and $Override) {
+        if ($OverrideReason.Trim().Length -lt 10) {
+            Bad '  Refused: -Override needs -OverrideReason with 10 characters or more (who confirmed the machine is not in use).'
+            Add-Summary $Name 'REFUSED' 'override without a reason'; return $false
+        }
+        Bad ('  BUSINESS HOURS OVERRIDE (' + $when + '): ' + $Name + ' changes this host while people may be using it.')
+        Warn ('  Reason: ' + (Protect-Text $OverrideReason))
+        if (-not $DryRun) {
+            if (Test-Interactive) {
+                $a = "$(Read-Host ('  Type OVERRIDE ' + $Script:HostInfo.Name + ' to go on, anything else cancels'))".Trim()
+                if ($a -cne ('OVERRIDE ' + $Script:HostInfo.Name)) { Mute '  Cancelled, nothing changed.'; Add-Summary $Name 'SKIPPED' 'override not confirmed'; return $false }
+            } elseif (-not $Yes) {
+                Bad '  Refused: an override without a console needs -Yes as well.'
+                Add-Summary $Name 'REFUSED' 'override not confirmed'; return $false
+            }
+        }
+        Add-Summary $Name 'OVERRIDE' ('business hours, ' + $when + ', reason: ' + (Protect-Text $OverrideReason))
+        $w.Allowed = $true
+    }
     if (-not $w.Allowed) {
         Bad ('  Refused: ' + $Name + ' changes this host and it is ' + $w.Mode.ToLower() + ' in Lisbon (' + $w.Zone.ToString('ddd HH:mm', $Script:Inv) + '). Business hours allow read-only checks and staging into C:\Temp only.')
-        Warn ('  Allowed from ' + $w.Next.ToString('ddd yyyy-MM-dd HH:mm', $Script:Inv) + ' Lisbon. Read-only now: Check, Logs, SetupDiag, Filters, Agents, Health; -DryRun shows the commands.')
+        Warn ('  Allowed from ' + $w.Next.ToString('ddd yyyy-MM-dd HH:mm', $Script:Inv) + ' Lisbon (' + $w.Next.AddHours(1).ToString('HH:mm', $Script:Inv) + ' France). Now: ' + $when + '. Read-only now: Check, Logs, SetupDiag, Filters, Agents, Health; -DryRun shows the commands.')
+        Mute '  A machine nobody is using: -Override -OverrideReason ''who confirmed it'' (typed confirmation, written into the report).'
         Add-Summary $Name 'REFUSED' 'business hours'
         return $false
     }
@@ -879,6 +909,7 @@ function Show-Menu {
             $l = '   ' + $t[2] + '  ' + $t[0].PadRight(11) + $t[3]
             if ($w.Allowed -or $NoColor) { Write-Host ($l + $(if (-not $w.Allowed) { '  [locked]' } else { '' })) } else { Write-Host ($l + '  [locked]') -ForegroundColor DarkGray }
         }
+        if (-not $w.Allowed) { Write-Host '   (a machine nobody is using: run the script with -Tool <name> -Override -OverrideReason ''..'')' }
         Write-Host '   S  Save the report and quit      Q  Quit (report saved too)'
         $a = "$(Read-Host ' Choice')".Trim().ToUpper()
         if ($a -eq 'Q' -or $a -eq 'S' -or $a -eq '') { return }
@@ -894,7 +925,7 @@ function Save-RepairReport {
     $f = JP $OutDir ('VMMREPAIR_' + $env:COMPUTERNAME + '_' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '.txt')
     $lines = @('VmmRepair ' + $RepairVersion + ' report, ' + [DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm', $Script:Inv) + ' UTC', '')
     $lines += 'SUMMARY'
-    foreach ($s in $Script:Summary) { $lines += ('  ' + $s.State.PadRight(8) + $s.Tool.PadRight(11) + $s.Text) }
+    foreach ($s in $Script:Summary) { $lines += ('  ' + $s.State.PadRight(9) + $s.Tool.PadRight(11) + $s.Text) }
     $lines += ''
     $lines += @($Script:Report)
     [IO.File]::WriteAllText($f, (($lines -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding $false))
@@ -925,7 +956,7 @@ try {
                 Write-Host ''
                 Info ' SUMMARY'
                 foreach ($s in $Script:Summary) {
-                    $l = '  ' + $s.State.PadRight(8) + $s.Tool.PadRight(11) + $s.Text
+                    $l = '  ' + $s.State.PadRight(9) + $s.Tool.PadRight(11) + $s.Text
                     switch ($s.State) { 'OK' { Good $l } 'WARN' { Warn $l } 'SKIPPED' { Mute $l } default { Bad $l } }
                 }
             }

@@ -71,6 +71,19 @@ Describe 'Host repair script (VmmRepair.ps1)' {
             $r.Out | Should -Not -Match '  > '   # no command started
         }
     }
+    It 'business-hours override: refused without a reason or (no console) without -Yes; with both it goes on and is reported' {
+        $r = Invoke-Repair @('-Tool', 'Sfc', '-Override', '-OverrideReason', 'short', '-At', '2026-12-09T12:00:00Z', '-NoFile')
+        $r.Code | Should -Be 3
+        $r.Out | Should -Match 'OverrideReason with 10 characters'
+        $r = Invoke-Repair @('-Tool', 'Sfc', '-Override', '-OverrideReason', 'not in use, owner confirmed', '-At', '2026-12-09T12:00:00Z', '-NoFile', '-NoInteractive')
+        $r.Code | Should -Be 3
+        $r.Out | Should -Match 'needs -Yes as well'
+        $r = Invoke-Repair @('-Tool', 'Sfc', '-Override', '-OverrideReason', 'not in use, owner confirmed', '-Yes', '-DryRun', '-At', '2026-12-09T12:00:00Z', '-NoFile', '-NoInteractive')
+        $r.Code | Should -Be 0
+        $r.Out | Should -Match 'BUSINESS HOURS OVERRIDE \(Lisbon Wed 12:00 / France 13:00'
+        $r.Out | Should -Match 'OVERRIDE\s+Sfc\s+business hours.*reason: not in use, owner confirmed'
+        $r.Out | Should -Match 'DRY RUN, not run: .*sfc\.exe /scannow'
+    }
     It 'judges Lisbon summer time: 16:30 UTC in July is 17:30 Lisbon, after hours' {
         $r = Invoke-Repair @('-Tool', 'Sfc', '-DryRun', '-At', '2026-07-15T16:30:00Z', '-NoFile')
         $r.Code | Should -Be 0
@@ -202,6 +215,27 @@ Describe 'Repair tools (laptop)' {
             { Invoke-VmmRepair -HostName RPRTEST -Tool Sfc -Confirmed } | Should -Throw -ErrorId 'VmmRepairWindow*'
         }
     }
+    It 'run on a host: the business-hours override is off by default, needs a reason and a typed OVERRIDE <HOST>' {
+        InModuleScope VmMaintenance {
+            $script:RprRec = [pscustomobject]@{ Name = 'RPRTEST'; Platform = 'Hyper-V'; Steps = [pscustomobject]@{}; Blockers = @(); Baseline = $null; Check = [pscustomobject]@{ OS = 'Microsoft Windows Server 2016 Standard'; Build = '14393' } }
+            Mock Read-VmmStore { [pscustomobject]@{ Hosts = @($script:RprRec) } }
+            Mock Get-VmmTimeWindow { [pscustomobject]@{ ChangesAllowed = $false; Mode = 'Business'; ZoneLabel = 'Lisbon'; ZoneId = 'GMT Standard Time'; ZoneTime = [datetime]'2026-12-09 12:00'; NextChangeAt = [datetime]'2026-12-09 17:00'; UntilChangeText = '5h00m' } }
+            Mock Test-VmmTcpPort { $false }
+            Mock Assert-VmmWindow { }
+            { Invoke-VmmRepair -HostName RPRTEST -Tool Sfc -Confirmed -Override -OverrideReason 'not in use, owner confirmed' } | Should -Throw -ErrorId 'VmmRepairOverrideOff*'
+            $script:VmmConfig.Repair = @{ AllowHoursOverride = $true }
+            try {
+                { Invoke-VmmRepair -HostName RPRTEST -Tool Sfc -Confirmed -Override -OverrideReason 'short' } | Should -Throw -ErrorId 'VmmOverrideReason*'
+                Mock Read-VmmPrompt { 'OVERRIDE rprtest' }   # wrong case = cancelled
+                Invoke-VmmRepair -HostName RPRTEST -Tool Sfc -Confirmed -Override -OverrideReason 'not in use, owner confirmed' 6>$null | Should -BeNullOrEmpty
+                Should -Invoke Test-VmmTcpPort -Times 0 -Exactly
+                Should -Invoke Assert-VmmWindow -Times 0 -Exactly
+                Mock Read-VmmPrompt { 'OVERRIDE RPRTEST' }
+                { Invoke-VmmRepair -HostName RPRTEST -Tool Sfc -Confirmed -Override -OverrideReason 'not in use, owner confirmed' 6>$null } | Should -Throw -ErrorId 'VmmRepairNoRoute*'
+                Should -Invoke Assert-VmmWindow -Times 1 -Exactly -ParameterFilter { $Override -and $OverrideReason -eq 'not in use, owner confirmed' -and $Target -eq 'RPRTEST/Repair Sfc' }
+            } finally { $script:VmmConfig.Remove('Repair') }
+        }
+    }
     It 'run on a host: a change tool on a client OS without orders is refused' {
         InModuleScope VmMaintenance {
             $script:RprRec = [pscustomobject]@{ Name = 'RPRCLIENT'; Platform = 'Hyper-V'; Steps = [pscustomobject]@{}; Blockers = @(); Baseline = $null; Check = [pscustomobject]@{ OS = 'Microsoft Windows 10 Pro'; Build = '19045' } }
@@ -209,6 +243,7 @@ Describe 'Repair tools (laptop)' {
             Mock Get-VmmTimeWindow { [pscustomobject]@{ ChangesAllowed = $true; Mode = 'Weekend'; ZoneLabel = 'Lisbon'; ZoneTime = [datetime]'2026-12-12 12:00'; NextChangeAt = [datetime]'2026-12-12 12:00'; UntilChangeText = 'now' } }
             Mock Test-VmmTcpPort { throw 'must not be called' }
             { Invoke-VmmRepair -HostName RPRCLIENT -Tool Dism -Confirmed } | Should -Throw -ErrorId 'VmmRepairPolicy*'
+            { Invoke-VmmRepair -HostName RPRCLIENT -Tool Dism -Confirmed -Override -OverrideReason 'not in use, owner confirmed' } | Should -Throw -ErrorId 'VmmRepairPolicy*'   # override never lifts the client-OS rule
         }
     }
     It 'run on a host: no WinRM route = a specific error pointing to the RDP way' {

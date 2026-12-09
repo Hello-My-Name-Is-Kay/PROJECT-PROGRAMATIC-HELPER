@@ -1,4 +1,4 @@
-<!-- SUMMARY: VmMaintenance: Windows PowerShell fleet console (vmm) + remote host Extractor for pre-upgrade server maintenance; hosts as tickets with counters, workflow manager (DEFAULT + own workflows), guided RDP steps, known fixes, tickets for IT, host runbook; encrypted store, no stored credentials, environment-agnostic, GitHub updates/issues/PRs; 24-column server inventory; live log pane on every screen, encrypted day logs, next SQL/Windows step per host (vmm path); repair tools for failed upgrades (VmmRepair.ps1); colour presets + RGB; maintenance tools; TL;DR at the top. SECTIONS: TLDR:6-40 | Overview:41-59 | At a glance:60-76 | Quick start:77-100 | Adding machines external dat:101-123 | Media repository:124-152 | Server inventory:153-186 | Snapshot terminal first hand:187-202 | Hands-on staging over RDP RD:203-225 | Extractor the program on the:226-287 | Last fallback no vmm no lapt:288-315 | Console UI:316-365 | CLI:366-445 | GitHub integration:446-462 | OS policy:463-477 | SQL and Windows upgrade path:478-508 | Repair tools failed upgrade:509-542 | Colours:543-556 | Workflow per host:557-579 | Directory tree:580-614 | Where your data lives never:615-634 | Testing:635-648 | Errors:649-663 | Public repository and licenc:664-677 | Future your work AI model wi:678-688 -->
+<!-- SUMMARY: VmMaintenance: Windows PowerShell fleet console (vmm) + remote host Extractor for pre-upgrade server maintenance; hosts as tickets with counters, workflow manager (DEFAULT + own workflows), guided RDP steps, known fixes, tickets for IT, host runbook; encrypted store, no stored credentials, environment-agnostic, GitHub updates/issues/PRs; 24-column server inventory; live log pane on every screen, encrypted day logs, next SQL/Windows step per host (vmm path); repair tools for failed upgrades (VmmRepair.ps1); colour presets + RGB; maintenance tools; TL;DR at the top. SECTIONS: TLDR:6-40 | Overview:41-59 | At a glance:60-76 | Quick start:77-100 | Adding machines external dat:101-123 | Media repository:124-152 | Server inventory:153-186 | Snapshot terminal first hand:187-202 | Hands-on staging over RDP RD:203-225 | Extractor the program on the:226-287 | Last fallback no vmm no lapt:288-315 | Console UI:316-365 | CLI:366-445 | GitHub integration:446-462 | OS policy:463-477 | SQL and Windows upgrade path:478-508 | Repair tools failed upgrade:509-550 | Colours:551-564 | Workflow per host:565-587 | Directory tree:588-622 | Where your data lives never:623-642 | Testing:643-656 | Errors:657-671 | Public repository and licenc:672-685 | Future your work AI model wi:686-696 -->
 # VmMaintenance
 
 **Creator:** Kay (GitHub: Hello-My-Name-Is-Kay) &nbsp;|&nbsp; **Version:** 2.24.0 (alpha) &nbsp;|&nbsp; **This file:** 2026-12-09
@@ -513,6 +513,14 @@ For a failed in-place upgrade (for example `0x8007001F - 0x20006`, SAFE_OS / REP
 opens the menu on the laptop. The script enforces the rules itself: Lisbon business hours (Mon-Fri 08:00-17:00)
 allow only the read-only tools; change tools need a typed confirmation, are refused on a client OS without orders,
 without administrator rights, while setup runs or a restart is pending. Take a snapshot before a change tool.
+Messages show the time in Lisbon, France (one hour ahead) and on the host.
+
+**Business-hours override (machine nobody is using): off by default.** Only when `Repair.AllowHoursOverride` is
+`$true` (Settings, or `vmm set -Name Repair.AllowHoursOverride -Value true`): `vmm repair -HostName x -Tool Sfc
+-Override -OverrideReason 'not in use, owner confirmed'` (or `O` on the repair screen) asks you to type
+`OVERRIDE <HOST>` (also with `-Confirmed`), records the override with the others (daily report) and on the host run
+and passes it to the script, which writes it into its report. On the host directly: `-Override -OverrideReason '..'`
+and a typed `OVERRIDE <HOST>` (without a console also `-Yes`). It never lifts the client-OS rule.
 
 | Tool | Kind | What it does |
 |---|---|---|
