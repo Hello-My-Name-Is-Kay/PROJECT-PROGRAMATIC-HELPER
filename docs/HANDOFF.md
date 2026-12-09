@@ -1,10 +1,11 @@
-<!-- SUMMARY: VmMaintenance handoff for the next maintainers (2.26.0, alpha): what it is, parts, install/first run, work rules, security, config keys, exit codes, tests/CI, verified vs untested, open items, Kay's pending to-dos, where things live. SECTIONS: What the toolkit is:11-25 | The parts:26-45 | Install and first run:46-70 | Work rules (enforced by the tool):71-86 | Security rules:87-104 | Config keys worth knowing:105-131 | Exit codes:132-143 | Tests and CI:144-163 | Verified vs never run for real:164-179 | Open items:180-196 | Kay's pending to-dos (pick these up):197-208 | Where things live:209-222 -->
+<!-- SUMMARY: VmMaintenance handoff for the next maintainers (2.26.0, alpha): what it is, parts, install/first run, work rules, security, config keys, exit codes, tests/CI, verified vs untested, open items, Kay's pending to-dos, where things live. SECTIONS: What the toolkit is:12-26 | The parts:27-46 | Install and first run:47-71 | Work rules (enforced by the tool):72-87 | Security rules:88-105 | Config keys worth knowing:106-132 | Exit codes:133-144 | Tests and CI:145-164 | Verified vs never run for real:165-180 | Open items:181-197 | Kay's pending to-dos (pick these up):198-209 | Where things live:210-223 -->
 # VmMaintenance: project handoff
 
-**Version on `main`:** 2.26.0, **alpha**, untagged, no GitHub release.
-**Repository:** `Hello-My-Name-Is-Kay/PROJECT-PROGRAMATIC-HELPER` (public, MIT licence). Default branch `main`.
-**Handed over by:** Kay (creator). **State of `main`:** GitHub checks green on Windows PowerShell 5.1 and 7 at the
-2.26.0 merge (PR #23). No open pull requests at handoff.
+- **Version on `main`:** 2.26.0, **alpha**, untagged, no GitHub release.
+- **Repository:** `Hello-My-Name-Is-Kay/PROJECT-PROGRAMATIC-HELPER` (public, MIT licence). Default branch `main`.
+- **Handed over by:** Kay (creator).
+- **State of `main`:** GitHub checks green on Windows PowerShell 5.1 and 7 at the 2.26.0 merge (PR #23). No other
+  open pull requests at handoff.
 
 This page is the starting point. Details live in the other docs; each section links to them.
 
