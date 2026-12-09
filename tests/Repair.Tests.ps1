@@ -465,6 +465,8 @@ Describe 'Host script look (VMM-UI block: presets, RGB, menus, copy screen)' {
         }
         ([IO.File]::ReadAllText($script:uiFiles[0])) | Should -Match "Show-UiColorMenu '' -NoSave"
         ([IO.File]::ReadAllText($script:uiFiles[0])) | Should -Not -Match "Show-UiColorMenu 'C:"
+        ([IO.File]::ReadAllText($script:uiFiles[0])) | Should -Not -Match 'function Save-UiSettings' -Because 'the snapshot extractor writes nothing but its result file'
+        foreach ($f in $script:uiFiles[1..3]) { ([IO.File]::ReadAllText($f)) | Should -Match 'function Save-UiSettings' -Because $f }
     }
     It 'no question and no colour codes without a console (-NonInteractive): menus stay out of the report' {
         $r = Invoke-Repair @('-Tool', 'Check', '-DryRun', '-NoFile', '-Theme', 'Amber')

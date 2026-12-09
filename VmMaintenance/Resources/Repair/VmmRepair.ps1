@@ -454,7 +454,7 @@ function Show-UiColorMenu([string]$SettingsPath, [switch]$NoSave) {
         Write-Ui ('  Now: ' + $cur.Name + ', ' + $bt + ', contrast ' + $cur.Contrast + $(if ($Script:Ui.Vt) { ', 24-bit colour' } else { ', 16 console colours' })) 'DarkGray'
         Write-Ui '  Sample: ' 'Gray' -NoNewline; Write-Ui 'title ' 'Cyan' -NoNewline; Write-Ui 'OK ' 'Green' -NoNewline; Write-Ui 'warning ' 'Yellow' -NoNewline; Write-Ui 'failed ' 'Red' -NoNewline; Write-Ui 'hint' 'DarkGray'
         $keys = @('1-' + $names.Count + '=preset', 'B=background RGB', 'T=text RGB', 'R=reset to Console')
-        if (-not $NoSave) { $keys += 'S=save for next time' }
+        if ($NoSave -or -not (Get-Command Save-UiSettings -ErrorAction SilentlyContinue)) { $NoSave = $true } else { $keys += 'S=save for next time' }
         $keys += 'Enter=back'
         Write-UiKeys $keys
         $a = "$(Read-Host ' Colour')".Trim()
@@ -466,12 +466,8 @@ function Show-UiColorMenu([string]$SettingsPath, [switch]$NoSave) {
         elseif ($a -match '^(?i)t$') { $v = "$(Read-Host ' Text colour (#RRGGBB or R,G,B, e.g. #E6EEF5)')".Trim(); if ($v) { $new = New-UiTheme $cur.Name $bg $v } }
         elseif ($a -match '^(?i)r$') { $new = New-UiTheme 'Console' '' '' }
         elseif ($a -match '^(?i)s$' -and -not $NoSave) {
-            try {
-                $dir = Split-Path -Parent $SettingsPath
-                [void][IO.Directory]::CreateDirectory($dir)
-                [IO.File]::WriteAllText($SettingsPath, ('Theme=' + $cur.Name + "`r`nBackgroundRgb=" + $bg + "`r`nTextRgb=" + $tx + "`r`n"))
-                Write-Ui (' Saved: ' + $SettingsPath + ' (used by every VMM host script on this host; delete the file to forget it).') 'Green'
-            } catch { Write-Ui (' Could not save ' + $SettingsPath + ': ' + $_.Exception.Message) 'Red' }
+            # Save-UiSettings lives outside this block, in the scripts that may write (never in the Extractor)
+            Save-UiSettings $SettingsPath $cur.Name $bg $tx
             continue
         } else { Write-Ui (' No choice ' + $a + '.') 'Yellow'; continue }
         if (-not $new) { continue }
@@ -481,6 +477,14 @@ function Show-UiColorMenu([string]$SettingsPath, [switch]$NoSave) {
     }
 }
 # VMM-UI-END
+function Save-UiSettings([string]$Path, [string]$Name, [string]$Bg, [string]$Text) {
+    # S in the colour menu: keeps the colour choice for every VMM host script on this host (three lines, no host data)
+    try {
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $Path))
+        [IO.File]::WriteAllText($Path, ('Theme=' + $Name + "`r`nBackgroundRgb=" + $Bg + "`r`nTextRgb=" + $Text + "`r`n"))
+        Write-Ui (' Saved: ' + $Path + ' (used by every VMM host script on this host; delete the file to forget it).') 'Green'
+    } catch { Write-Ui (' Could not save ' + $Path + ': ' + $_.Exception.Message) 'Red' }
+}
 function Plain([string]$t) { Say $t '' }
 function Title([string]$t) { Say '' ''; Say (' == ' + $t + ' ' + ('=' * [Math]::Max(3, 70 - $t.Length))) 'Cyan' }
 function Add-Summary([string]$Name, [string]$State, [string]$Text) {
